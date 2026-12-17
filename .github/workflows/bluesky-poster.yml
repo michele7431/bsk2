@@ -31,6 +31,18 @@ on:
         type: number
         default: 10
 
+      post_interval_min:
+        description: "Minimum random delay between accounts in each batch (seconds)"
+        required: false
+        type: number
+        default: 7
+
+      post_interval_max:
+        description: "Maximum random delay between accounts in each batch (seconds)"
+        required: false
+        type: number
+        default: 15
+
       account_action:
         description: "Optional: pause or re-enable selected account rows"
         required: true
@@ -722,13 +734,17 @@ jobs:
           RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
           RCLONE_REMOTE_NAME: ${{ inputs.media_remote_base }}
           MEGA_FOLDER: ${{ inputs.mega_folder }}
+          POST_INTERVAL_MIN: ${{ inputs.post_interval_min || 7 }}
+          POST_INTERVAL_MAX: ${{ inputs.post_interval_max || 15 }}
         run: |
           set -euo pipefail
 
           python - <<'PY'
           import json
           import os
+          import random
           import subprocess
+          import time
           from pathlib import Path
 
           batch_no = int(os.environ["BATCH_INDEX"])
@@ -768,8 +784,21 @@ jobs:
           skipped = 0
           failed_rows = []
 
+          try:
+              interval_min = int(os.environ.get("POST_INTERVAL_MIN", "7"))
+              interval_max = int(os.environ.get("POST_INTERVAL_MAX", "15"))
+          except ValueError:
+              raise SystemExit("Post interval inputs must be whole numbers of seconds.")
+
+          if interval_min < 0 or interval_max < interval_min:
+              raise SystemExit(
+                  "Invalid post interval: minimum must be >= 0 and maximum "
+                  "must be >= minimum."
+              )
+
           print("=" * 60)
           print(f"RUNNER JOB {batch_no}")
+          print(f"Random inter-account delay: {interval_min}-{interval_max} seconds")
           print(f"Credentials rows {first}-{last}")
           print("=" * 60)
 
@@ -801,6 +830,14 @@ jobs:
                   print(f"SKIP row {rowno}: {status}")
                   skipped += 1
                   continue
+
+              if attempted > 0:
+                  delay = random.randint(interval_min, interval_max)
+                  print(
+                      f"Waiting {delay} second(s) before next account "
+                      f"to avoid rapid-fire posting..."
+                  )
+                  time.sleep(delay)
 
               print(f"Processing row {rowno}: @{handle}")
 
