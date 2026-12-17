@@ -32,6 +32,8 @@ def main():
             },
         }
         dump(root / "database.json", base)
+        (root / "sessions").mkdir(parents=True)
+        (root / "sessions" / "shared.session.enc").write_bytes(b"starting-session")
         for number, handle, filename, row in (
             ("0001", "alice", "a.jpg", ["2026-12-16", "alice"]),
             ("0002", "bob", "b.jpg", ["2026-12-16", "bob"]),
@@ -51,6 +53,11 @@ def main():
             })
             (folder / "sessions").mkdir(parents=True)
             (folder / "sessions" / f"{handle}.session.enc").write_bytes(handle.encode())
+            # Every runner gets the same starting session. Only Alice's runner
+            # changes it; Bob's unchanged copy must not trigger a conflict.
+            (folder / "sessions" / "shared.session.enc").write_bytes(
+                b"updated-session" if handle == "alice" else b"starting-session"
+            )
 
         workflow_db.merge(root / "database.json", root / "batch-results", 2)
         merged = json.loads((root / "database.json").read_text(encoding="utf-8"))
@@ -60,6 +67,7 @@ def main():
         assert len(merged["tables"]["Report"]["rows"]) == 2
         assert (root / "sessions" / "alice.session.enc").read_bytes() == b"alice"
         assert (root / "sessions" / "bob.session.enc").read_bytes() == b"bob"
+        assert (root / "sessions" / "shared.session.enc").read_bytes() == b"updated-session"
         prep = root / "prep"
         (prep / "sessions").mkdir(parents=True)
         prep_db = {
