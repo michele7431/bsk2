@@ -62,6 +62,31 @@
  <details class="panel"><summary><strong>Account control list</strong> <span class="hint">· Credentials row references</span></summary><p class="hint">Use the row number in GitHub Actions to enable or disable an account. Passwords and app passwords are never exported.</p><div class="table-wrap"><table><thead><tr><th scope="col">Row</th><th scope="col">Handle</th><th scope="col">Status</th></tr></thead><tbody id="credentialRows"></tbody></table></div></details>
  <details class="panel"><summary><strong>Data and duplicate handling</strong></summary><p class="hint">Reports are de-duplicated using account + report timestamp. The latest report per account appears above; the complete unique report history remains in the exported data. Posts are de-duplicated by post URI, keeping the newest available metrics snapshot.</p></details>
 </section>
+
+<section class="section panel" aria-labelledby="dbManagerTitle">
+ <div class="section-head"><div><h2 id="dbManagerTitle">Database manager</h2><div class="hint">Clean invalid accounts from a database file on your computer.</div></div><span class="pill">Local-only</span></div>
+ <p class="hint"><strong>Privacy:</strong> Your database file is read in this browser tab only. It is not uploaded to Vercel or sent to any server. App passwords and other fields stay in the downloaded database file, so keep the export private.</p>
+ <div class="field" style="max-width:560px;margin:12px 0"><label for="dbFile">1. Choose your database.json file</label><input id="dbFile" type="file" accept=".json,application/json"></div>
+ <div id="dbManagerStatus" class="hint" role="status" aria-live="polite">No database loaded yet.</div>
+ <div id="dbManagerControls" hidden>
+  <fieldset style="border:1px solid var(--line);border-radius:12px;padding:12px;margin:14px 0">
+   <legend><strong>2. Choose which account statuses to remove</strong></legend>
+   <div style="display:flex;gap:12px;flex-wrap:wrap;margin:6px 0">
+    <label><input type="checkbox" id="removeDown" checked> Taken down / banned</label>
+    <label><input type="checkbox" id="removeSuspended" checked> Suspended</label>
+    <label><input type="checkbox" id="removeAuth" checked> Wrong password / authentication failed</label>
+   </div>
+   <button id="scanDb" type="button">Find matching accounts</button>
+  </fieldset>
+  <div id="dbMatches" aria-live="polite"></div>
+  <div class="actions" style="margin-top:12px">
+   <button id="removeDbRows" type="button" disabled>Remove selected from Credentials</button>
+   <button id="downloadDb" type="button" disabled>Download cleaned database.json</button>
+  </div>
+  <p class="hint">Only selected rows in the <code>Credentials</code> table are removed. Report history, post analytics, settings, plans, proxies and all other tables are preserved. Nothing is changed on Mega until you upload the downloaded file yourself.</p>
+ </div>
+</section>
+
 </main>
 <footer class="foot">Bluesky Analytics · Data is exported by GitHub Actions. This dashboard contains public analytics and account status only.</footer>
 </div>
@@ -101,6 +126,71 @@ function renderCredentials(){const rows=DATA.credentialRows||[];$('credentialRow
 function csv(){const rows=[['Handle','Created UTC','Caption','Hashtags','Followers','Likes','Replies','Reposts','Quotes','Engagement','URL'],...filteredPosts.map(p=>[p.handle,p.createdAt,p.caption,p.hashtags,p.followers,p.likes,p.replies,p.reposts,p.quotes,p.engagement,p.url])];const body=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');const blob=new Blob(['\ufeff'+body],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='bluesky-posts-filtered.csv';a.click();URL.revokeObjectURL(url)}
 async function load(){try{const r=await fetch('./dashboard-data.json?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(`HTTP ${r.status}`);DATA=await r.json();render();$('updated').textContent='Data updated '+dateText(DATA.generatedAt)}catch(e){$('updated').textContent='Could not load dashboard-data.json';$('latestReports').innerHTML='<div class="empty">Analytics data could not be loaded. Check that dashboard-data.json is deployed beside dashboard.html.</div>';$('hashtagSets').innerHTML='<div class="empty">Analytics data unavailable.</div>';$('postRows').innerHTML='<tr><td colspan="7" class="empty">Analytics data unavailable.</td></tr>';}}
 ['search','tagSet','account','sort','from','to','minLikes','minEngagement'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',()=>{visiblePosts=20;renderPosts()}));
+
+// Database Manager: all file handling stays in this browser tab; no network requests.
+let uploadedDatabase=null, dbMatches=[], dbRemoved=0;
+const statusText = s => String(s ?? '').toLowerCase();
+function credentialsTable(db){
+ const root = db.tables || db.tabs;
+ if(!root || typeof root !== 'object') throw new Error('This file has no tables/tabs object.');
+ const key = Object.keys(root).find(k=>k.trim().toLowerCase()==='credentials');
+ if(!key) throw new Error('No Credentials table was found.');
+ const table=root[key];
+ if(Array.isArray(table)){
+  if(!table.length) throw new Error('Credentials table is empty.');
+  return {root,key,table,headers:table[0].map(x=>String(x??'')),rows:table.slice(1),legacyArray:true};
+ }
+ if(table && typeof table==='object' && Array.isArray(table.headers) && Array.isArray(table.rows))
+  return {root,key,table,headers:table.headers.map(x=>String(x??'')),rows:table.rows,legacyArray:false};
+ throw new Error('Credentials table has an unsupported format.');
+}
+function findHeader(headers,name){return headers.findIndex(h=>String(h).trim().toLowerCase()===name.toLowerCase())}
+function classifyStatus(value){
+ const s=statusText(value);
+ if(/taken\s*down|banned|account\s*removed|account\s*deleted/.test(s)) return 'down';
+ if(/suspend(ed|sion)?/.test(s)) return 'suspended';
+ if(/wrong\s*password|incorrect\s*password|invalid\s*password|auth(entication)?\s*failed|login\s*failed|invalid\s*credentials|bad\s*credentials|unauthori[sz]ed/.test(s)) return 'auth';
+ return '';
+}
+function selectedCategories(){return new Set([$('removeDown').checked?'down':'',$('removeSuspended').checked?'suspended':'',$('removeAuth').checked?'auth':''].filter(Boolean))}
+function scanDatabase(){
+ if(!uploadedDatabase) return;
+ try{
+  const t=credentialsTable(uploadedDatabase), statusIndex=findHeader(t.headers,'ACCOUNT_STATUS'), handleIndex=findHeader(t.headers,'BSKY_HANDLE');
+  if(statusIndex<0) throw new Error('Credentials table has no ACCOUNT_STATUS column.');
+  const cats=selectedCategories();
+  dbMatches=t.rows.map((row,index)=>({index,handle:String(row?.[handleIndex]??'(unknown)'),status:String(row?.[statusIndex]??''),category:classifyStatus(row?.[statusIndex])})).filter(x=>x.category && cats.has(x.category));
+  $('dbMatches').innerHTML=dbMatches.length?`<p><strong>${dbMatches.length} matching account(s)</strong> found in Credentials. Review the rows below and untick any account you want to keep.</p><div class="table-wrap"><table><caption class="sr-only">Accounts selected for removal from the Credentials table</caption><thead><tr><th scope="col">Remove</th><th scope="col">Handle</th><th scope="col">Current status</th><th scope="col">Category</th></tr></thead><tbody>${dbMatches.map((m,i)=>`<tr><td><input type="checkbox" class="db-row-choice" data-index="${i}" checked aria-label="Remove @${esc(m.handle)}"></td><td>${esc('@'+m.handle)}</td><td>${esc(m.status)}</td><td>${esc(m.category==='down'?'Taken down / banned':m.category==='suspended'?'Suspended':'Wrong password / authentication failed')}</td></tr>`).join('')}</tbody></table></div>`:'<p>No matching accounts found for the selected status categories. Your database has not been changed.</p>';
+  $('removeDbRows').disabled=!dbMatches.length;
+  $('downloadDb').disabled=false;
+  $('dbManagerStatus').textContent=`Loaded ${t.rows.length} Credentials rows. ${dbMatches.length} matched.`;
+ }catch(e){$('dbManagerStatus').textContent=e.message;$('dbMatches').textContent='';$('removeDbRows').disabled=true;$('downloadDb').disabled=true;}
+}
+function selectedMatchIndexes(){return [...document.querySelectorAll('.db-row-choice:checked')].map(el=>Number(el.dataset.index)).filter(Number.isInteger)}
+function downloadJson(obj,name){const blob=new Blob([JSON.stringify(obj,null,2)+'\n'],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('dbFile').addEventListener('change',async e=>{
+ const file=e.target.files?.[0]; if(!file)return;
+ try{
+  const parsed=JSON.parse(await file.text()); credentialsTable(parsed); uploadedDatabase=parsed; dbRemoved=0;
+  $('dbManagerControls').hidden=false; $('dbManagerStatus').textContent=`Loaded ${file.name} (${(file.size/1024/1024).toFixed(2)} MB). Click “Find matching accounts” to preview.`;
+  $('dbMatches').textContent=''; $('removeDbRows').disabled=true; $('downloadDb').disabled=false;
+ }catch(err){uploadedDatabase=null;$('dbManagerControls').hidden=true;$('dbManagerStatus').textContent='Could not load database: '+err.message;}
+});
+$('scanDb').addEventListener('click',scanDatabase);
+$('removeDbRows').addEventListener('click',()=>{
+ if(!uploadedDatabase)return;
+ const chosen=selectedMatchIndexes(); if(!chosen.length){$('dbManagerStatus').textContent='No rows selected. Nothing was removed.';return;}
+ if(!confirm(`Remove ${chosen.length} selected account row(s) from Credentials? Report and post history will be preserved.`))return;
+ const t=credentialsTable(uploadedDatabase), removeSet=new Set(chosen.map(i=>dbMatches[i].index));
+ if(t.legacyArray){const header=t.table[0];t.root[t.key]=[header,...t.rows.filter((_,i)=>!removeSet.has(i))];}
+ else {t.table.rows=t.rows.filter((_,i)=>!removeSet.has(i));}
+ dbRemoved+=removeSet.size;
+ $('dbManagerStatus').textContent=`Removed ${removeSet.size} account row(s) from Credentials. ${dbRemoved} removed in this session. Download the cleaned database to save the changes.`;
+ dbMatches=[];$('dbMatches').innerHTML='<p>Rows removed from the in-browser copy. Scan again to check for any remaining matching statuses.</p>';
+ $('removeDbRows').disabled=true;$('downloadDb').disabled=false;
+});
+$('downloadDb').addEventListener('click',()=>{if(!uploadedDatabase)return;downloadJson(uploadedDatabase,'database-cleaned.json');$('dbManagerStatus').textContent='Cleaned database downloaded. Upload this file to replace the database.json in your Mega state folder only after verifying the backup.'});
+
 $('reload').addEventListener('click',load);$('export').addEventListener('click',csv);$('clear').addEventListener('click',()=>{['search','tagSet','account','from','to','minLikes','minEngagement'].forEach(id=>$(id).value='');$('sort').value='newest';visiblePosts=20;renderPosts()});$('morePosts').addEventListener('click',()=>{visiblePosts+=20;renderPosts()});$('moreReports').addEventListener('click',()=>{visibleReports+=9;renderReports()});load();
 </script>
 </body>
