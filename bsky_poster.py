@@ -2128,6 +2128,39 @@ def mark_posted(filename, row_number, retries=3):
                 print("  Post was successful — file will be moved. Row may need manual update.")
 
 
+def mark_post_uncertain(filename, row_number):
+    """Persist an ambiguous publish result and never auto-retry that media row."""
+    global _post_plan_cache
+    if _post_plan_status_col_idx is None:
+        print(f"WARNING: cannot persist uncertain status for '{filename}': PostPlan has no Status column.")
+        return
+    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    status = f"UNCERTAIN_{stamp}_{RUN_TAG}"
+    tab_name = get_post_plan_tab_name()
+    rng = qrange(tab_name, f"{col_letter(_post_plan_status_col_idx)}{row_number}")
+    sheets_update(rng, [[status]])
+    if _post_plan_cache:
+        for mapping in (_post_plan_cache.get("exact", {}), _post_plan_cache.get("lower", {})):
+            for entry in mapping.values():
+                if entry.get("row") == row_number:
+                    entry["status"] = status
+    print(f"Marked '{filename}' row {row_number} as {status}; automatic retry is blocked pending reconciliation.")
+
+
+def _is_ambiguous_publish_timeout(exc):
+    """Detect request timeouts where Bluesky may have accepted the post."""
+    seen = set()
+    current = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        name = type(current).__name__.lower()
+        message = str(current).lower()
+        if "timeout" in name or "timed out" in message or "readtimeout" in message:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 #  LINKPLAN SHEET (URL + Caption + optional hashtags + Status)
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2645,7 +2678,8 @@ def _fetch_from_remote(remote, kinds, plan):
             if entry is None:
                 counters["plan"] += 1
                 continue
-            if entry["status"].lower() == POSTED_STATUS_VALUE:
+            status = str(entry.get("status", "")).strip().lower()
+            if status == POSTED_STATUS_VALUE or status.startswith(CLAIM_PREFIX.lower()) or status.startswith("uncertain"):
                 counters["posted"] += 1
                 continue
 
@@ -3760,6 +3794,19 @@ def run_once():
         if "AccountTakedown" in err or "AccountSuspended" in err:
             release_claim(claimed_name, original_name, remote_name)
             raise AccountTakenDownError(f"Account {handle} taken down mid-cycle.") from exc
+        if _is_ambiguous_publish_timeout(exc):
+            # The server may have accepted the request before the response timed out.
+            # Keep the Mega claim and persist UNCERTAIN so no worker can retry it blindly.
+            try:
+                mark_post_uncertain(original_name, row_num)
+            except Exception as status_exc:
+                print(f"WARNING: could not persist UNCERTAIN status: {status_exc}")
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            print(f"Publish outcome for '{original_name}' is uncertain; Mega claim retained. Reconcile Bluesky before retrying.")
+            raise RuntimeError(f"Uncertain Bluesky publish outcome for {original_name}; automatic retry blocked.") from exc
         release_claim(claimed_name, original_name, remote_name)
         print(f"Post failed — claim released, file stays in upload folder.")
         raise
