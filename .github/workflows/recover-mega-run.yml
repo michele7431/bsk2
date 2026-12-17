@@ -15,6 +15,11 @@ on:
         description: "Folder on Mega containing the database and sessions"
         required: true
         default: "BlueskyPoster"
+      expected_batches:
+        description: "Number of batch artifacts expected from the source run"
+        required: true
+        type: number
+        default: 19
 
 permissions:
   actions: read
@@ -77,7 +82,7 @@ jobs:
           path: base-state
           run-id: ${{ inputs.source_run_id }}
           repository: ${{ github.repository }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ github.token }}
 
       - name: Download all original batch results
         uses: actions/download-artifact@v4
@@ -94,7 +99,7 @@ jobs:
           set -euo pipefail
           test -s base-state/database.json
           cp base-state/database.json database.json
-          cp base-state/bsky_poster_mega.py bsky_poster_mega.py
+          python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
           mkdir -p sessions
           if [ -d base-state/sessions ]; then
             cp -a base-state/sessions/. sessions/
@@ -103,7 +108,7 @@ jobs:
       - name: Merge all original runner results safely
         run: |
           set -euo pipefail
-          python workflow_db.py merge --base database.json --results-dir batch-results
+          python workflow_db.py merge --base database.json --results-dir batch-results --expected-batches "${{ inputs.expected_batches }}"
 
       - name: Export recovered dashboard
         env:
