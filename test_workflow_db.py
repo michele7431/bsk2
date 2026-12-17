@@ -71,9 +71,11 @@ def main():
         assert [r[1] for r in merged["tables"]["PostPlan"]["rows"]] == ["POSTED", "POSTED"]
         assert [r[2] for r in merged["tables"]["LinkPlan"]["rows"]] == ["POSTED", "POSTED"]
         assert len(merged["tables"]["Report"]["rows"]) == 2
-        assert (root / "sessions" / "alice.session.enc").read_bytes() == b"alice"
-        assert (root / "sessions" / "bob.session.enc").read_bytes() == b"bob"
-        assert (root / "sessions" / "shared.session.enc").read_bytes() == b"updated-session"
+        # Batch sessions are deliberately ignored: parallel refresh tokens
+        # cannot be safely merged or selected. Preserve the original base session.
+        assert not (root / "sessions" / "alice.session.enc").exists()
+        assert not (root / "sessions" / "bob.session.enc").exists()
+        assert (root / "sessions" / "shared.session.enc").read_bytes() == b"starting-session"
         prep = root / "prep"
         (prep / "sessions").mkdir(parents=True)
         prep_db = {
@@ -100,7 +102,7 @@ def main():
         assert [r[2] for r in second["tables"]["LinkPlan"]["rows"]] == ["CLAIMED_RESERVED", ""]
         assert (prep / "batch-inputs" / "batch-input-0001" / "sessions" / "alice.session.enc").exists()
         assert not (prep / "batch-inputs" / "batch-input-0001" / "sessions" / "bob.session.enc").exists()
-    print("Parallel merge, session merge, PostPlan reservation, and migration safeguards passed.")
+    print("Parallel database merge, base-session preservation, PostPlan reservation, and migration safeguards passed.")
 
 
 if __name__ == "__main__":
