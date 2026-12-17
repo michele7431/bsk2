@@ -653,23 +653,50 @@ jobs:
                   headers.append("Status")
                   normalized.append("STATUS")
               status_index = normalized.index("STATUS")
-              available = []
-              seen_files = set()
-              for index, row in enumerate(table.setdefault("rows", [])):
+              rows = table.setdefault("rows", [])
+              grouped = {}
+              for index, row in enumerate(rows):
                   filename = str(row[file_index] if file_index < len(row) else "").strip()
-                  status = str(row[status_index] if status_index < len(row) else "").strip().casefold()
-                  if not filename or status == "posted" or status.startswith("claimed_") or status.startswith("uncertain"):
-                      continue
-                  folded = filename.casefold()
-                  if folded in seen_files:
-                      raise SystemExit(f"Duplicate filename in {key}: {filename!r}. Resolve duplicate PostPlan rows before publishing.")
-                  seen_files.add(folded)
-                  available.append(index + 2)
+                  if filename:
+                      grouped.setdefault(filename.casefold(), []).append(
+                          (index + 2, row, str(row[status_index] if status_index < len(row) else "").strip())
+                      )
+
+              available = []
+              duplicate_rows = []
+              for filename_key, matches in grouped.items():
+                  # If any copy is already posted/claimed/uncertain, preserve that
+                  # copy as canonical. Otherwise use the first row. Never schedule
+                  # the same media filename twice just because the sheet repeats it.
+                  protected = [
+                      item for item in matches
+                      if item[2].casefold() == "posted"
+                      or item[2].casefold().startswith("claimed_")
+                      or item[2].casefold().startswith("uncertain")
+                  ]
+                  canonical = protected[0] if protected else matches[0]
+                  canonical_row, canonical_data, canonical_status = canonical
+                  if (canonical_status.casefold() != "posted"
+                      and not canonical_status.casefold().startswith("claimed_")
+                      and not canonical_status.casefold().startswith("uncertain")):
+                      available.append(canonical_row)
+
+                  for sheet_row, duplicate_data, duplicate_status in matches:
+                      if sheet_row == canonical_row:
+                          continue
+                      duplicate_rows.append(sheet_row)
+                      if (duplicate_status.casefold() != "posted"
+                          and not duplicate_status.casefold().startswith("claimed_")
+                          and not duplicate_status.casefold().startswith("uncertain")):
+                          while len(duplicate_data) <= status_index:
+                              duplicate_data.append("")
+                          duplicate_data[status_index] = f"CLAIMED_DUPLICATE_OF_ROW_{canonical_row}"
+
               chunk = math.ceil(len(available) / batch_count) if available else 0
               first = batch_index * chunk
               allowed = set(available[first:first + chunk])
               allocations[key] = sorted(allowed)
-              for index, row in enumerate(table["rows"]):
+              for index, row in enumerate(rows):
                   sheet_row = index + 2
                   if sheet_row in available and sheet_row not in allowed:
                       while len(row) <= status_index:
