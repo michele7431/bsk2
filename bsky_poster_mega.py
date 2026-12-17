@@ -2067,6 +2067,11 @@ def load_post_plan(force_refresh=False):
         status   = cell(values, excel_row, status_idx) if status_idx else ""
         if not fname:
             continue
+        # Duplicate media rows are reserved by the workflow. Ignore those rows
+        # before building the filename map, otherwise a later duplicate could
+        # overwrite the canonical row's caption/status in this dictionary.
+        if str(status).strip().upper().startswith("CLAIMED_DUPLICATE_"):
+            continue
         entry = {"caption": caption, "hashtags": hashtags, "row": excel_row, "status": status}
         plan_exact[fname]         = entry
         plan_lower[fname.lower()] = entry
