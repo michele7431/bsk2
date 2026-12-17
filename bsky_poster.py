@@ -23,10 +23,10 @@ to the processed folder of the SAME Mega account they came from.
 HASHTAGS FROM POSTPLAN (NEW)
 ────────────────────────────
 PostPlan columns:  File Name | Caption | hashtags | status
-If the row has hashtags they are used for that post. If the cell is empty
-the account's HASHTAGS column (Credentials) / hashtags.txt is the fallback.
-LinkPlan may also have an optional 'hashtags' column. Turn off with
-Settings: HASHTAGS_FROM_SHEET=false.
+If the row has hashtags they are used for that post. If Credentials HASHTAGS
+is empty, the matching PostPlan/LinkPlan row hashtags are always used,
+even when HASHTAGS_FROM_SHEET=false. Otherwise the setting controls whether
+sheet hashtags override the account's HASHTAGS column / hashtags.txt.
 
 NO ACCOUNT LOCKING
 ──────────────────
@@ -1747,18 +1747,27 @@ def parse_sheet_hashtags(raw):
 
 
 def resolve_hashtags(kind, sheet_raw):
-    """Hashtags for one post.
+    """Resolve hashtags for this specific post.
 
-    1) If HASHTAGS_FROM_SHEET is on and the PostPlan/LinkPlan row has
-       hashtags -> use those (they win, even if the per-type flag is off).
-    2) Otherwise the account's HASHTAGS / hashtags.txt, subject to the
-       per-type HASHTAGS_ENABLED_* flag."""
+    PostPlan/LinkPlan hashtags are always used as a fallback when the
+    account's Credentials HASHTAGS cell is empty, even when
+    HASHTAGS_FROM_SHEET=false. If Credentials has hashtags, the existing
+    HASHTAGS_FROM_SHEET preference and per-type enable flags apply.
+    """
     cfg = _cfg()
-    if cfg.get("hashtags_from_sheet", True):
-        sheet_tags = parse_sheet_hashtags(sheet_raw)
-        if sheet_tags:
-            print(f"Using {len(sheet_tags)} hashtag(s) from the sheet row.")
-            return sheet_tags
+    sheet_tags = parse_sheet_hashtags(sheet_raw)
+    credential_tags = parse_sheet_hashtags(cfg.get("hashtags_raw", ""))
+
+    # Critical fallback: a blank Credentials cell must not suppress the
+    # hashtags explicitly assigned to this exact media/plan row.
+    if not credential_tags and sheet_tags:
+        print(f"Credentials HASHTAGS is empty; using {len(sheet_tags)} hashtag(s) from this file's sheet row.")
+        return sheet_tags
+
+    if cfg.get("hashtags_from_sheet", True) and sheet_tags:
+        print(f"Using {len(sheet_tags)} hashtag(s) from the sheet row.")
+        return sheet_tags
+
     flag = {
         "image": cfg["hashtags_enabled_image"],
         "video": cfg["hashtags_enabled_video"],
