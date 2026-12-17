@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import shutil
 from pathlib import Path
 
 
@@ -165,46 +164,16 @@ def merge(base_path, results_dir, expected):
 
     write(base_path, merged)
 
-    # Every runner starts with a full copy of the common session directory.
-    # Snapshot the canonical starting bytes before applying any batch changes.
-    # Ignore unchanged copies; apply a single changed copy; reject divergent
-    # changes to the same account session from separate batches.
+    # Session refresh tokens are not mergeable. Multiple batches may log in to
+    # the same account concurrently; each can rotate the refresh token and
+    # produce a different encrypted session. Selecting one arbitrarily can
+    # persist a token invalidated by another runner. Keep the original common
+    # session snapshot from base-state. The poster safely falls back to the
+    # account app password if that saved session is stale, then saves a fresh
+    # session during the next run. Database/post history is still fully merged.
     target = Path(base_path).parent / "sessions"
     target.mkdir(exist_ok=True)
-    base_sessions = {
-        file.relative_to(target): file.read_bytes()
-        for file in target.rglob("*") if file.is_file()
-    }
-    for batch_dir in sorted(Path(results_dir).glob("batch-*")):
-        session_dir = batch_dir / "sessions"
-        if not session_dir.exists():
-            continue
-        for file in sorted(session_dir.rglob("*")):
-            if not file.is_file():
-                continue
-            relative = file.relative_to(session_dir)
-            destination = target / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            incoming_bytes = file.read_bytes()
-            original_bytes = base_sessions.get(relative)
-            current_bytes = destination.read_bytes() if destination.exists() else None
-
-            if incoming_bytes == original_bytes:
-                continue  # This batch returned its unchanged starting session.
-            if current_bytes == incoming_bytes:
-                continue  # Same update was already applied by another artifact.
-            if current_bytes == original_bytes:
-                shutil.copy2(file, destination)
-                continue  # First and only changed copy for this account.
-
-            if original_bytes is None and current_bytes is None:
-                shutil.copy2(file, destination)
-                continue
-
-            raise SystemExit(
-                f"Conflicting encrypted session updates from multiple batches: {destination}"
-            )
-
+    print("Kept original base sessions; ignored non-mergeable parallel refreshes.")
     print(f"Merged {len(files)} isolated batch snapshots.")
     for name in ("Credentials", "PostPlan", "LinkPlan", "Report", "PostAnalytics", "Proxies"):
         table = merged["tables"].get(name, {})
