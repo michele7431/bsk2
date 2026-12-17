@@ -1,0 +1,131 @@
+name: Recover Mega database from a completed posting run
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Failed posting run whose base-state and batch artifacts must be merged"
+        required: true
+        type: string
+      state_remote_name:
+        description: "Mega remote containing the canonical database"
+        required: true
+        default: "mega1"
+      mega_folder:
+        description: "Folder on Mega containing the database and sessions"
+        required: true
+        default: "BlueskyPoster"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: bluesky-poster-mega-json
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REMOTE: ${{ inputs.state_remote_name }}
+      MEGA_FOLDER: ${{ inputs.mega_folder }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Configure Mega access
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF"
+          test -n "$SESSION_ENCRYPTION_KEY"
+          printf '%s\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+          chmod 600 "$RUNNER_TEMP/rclone.conf"
+          python - <<'PY'
+          import os
+          from cryptography.fernet import Fernet
+          Fernet(os.environ["SESSION_ENCRYPTION_KEY"].encode())
+          PY
+
+      - name: Restore previous dashboard history from Mega
+        run: |
+          set -euo pipefail
+          if rclone --config "$RUNNER_TEMP/rclone.conf" lsf "$REMOTE:$MEGA_FOLDER" | grep -Fxq "dashboard-data.json"; then
+            rclone --config "$RUNNER_TEMP/rclone.conf" copyto "$REMOTE:$MEGA_FOLDER/dashboard-data.json" dashboard-data.previous.json
+          fi
+
+      - name: Download original run base state
+        uses: actions/download-artifact@v4
+        with:
+          name: base-state
+          path: base-state
+          run-id: ${{ inputs.source_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download all original batch results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: batch-*
+          path: batch-results
+          merge-multiple: false
+          run-id: ${{ inputs.source_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore the original common database and sessions
+        run: |
+          set -euo pipefail
+          test -s base-state/database.json
+          cp base-state/database.json database.json
+          cp base-state/bsky_poster_mega.py bsky_poster_mega.py
+          mkdir -p sessions
+          if [ -d base-state/sessions ]; then
+            cp -a base-state/sessions/. sessions/
+          fi
+
+      - name: Merge all original runner results safely
+        run: |
+          set -euo pipefail
+          python workflow_db.py merge --base database.json --results-dir batch-results
+
+      - name: Export recovered dashboard
+        env:
+          MEGA_DB_PATH: database.json
+          PREVIOUS_DASHBOARD_JSON: dashboard-data.previous.json
+          DASHBOARD_OUTPUT: dashboard-data.json
+          GITHUB_RUN_STATUS: recovered
+        run: |
+          set -euo pipefail
+          python dashboard_export.py
+          test -s dashboard-data.json
+          test -s dashboard.html
+
+      - name: Upload recovered canonical database, poster, dashboard and sessions to Mega
+        run: |
+          set -euo pipefail
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto database.json "$REMOTE:$MEGA_FOLDER/database.json"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto bsky_poster_mega.py "$REMOTE:$MEGA_FOLDER/bsky_poster.py"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard.html "$REMOTE:$MEGA_FOLDER/dashboard.html"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard-data.json "$REMOTE:$MEGA_FOLDER/dashboard-data.json"
+          rclone --config "$RUNNER_TEMP/rclone.conf" mkdir "$REMOTE:$MEGA_FOLDER/sessions"
+          if [ -d sessions ]; then
+            rclone --config "$RUNNER_TEMP/rclone.conf" copy sessions "$REMOTE:$MEGA_FOLDER/sessions"
+          fi
+          echo "Recovered database and sessions uploaded. No Bluesky posts were created by this recovery workflow."
