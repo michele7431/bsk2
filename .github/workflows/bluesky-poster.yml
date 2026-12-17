@@ -29,7 +29,7 @@ on:
       mega_remote_names:
         description: "Comma-separated rclone remote names"
         required: true
-        default: "mega1"
+        default: "mega"
       mega_folder:
         description: "Folder on primary Mega remote"
         required: true
@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
-          python -m py_compile mega_storage.py poster_migrate.py bsky_poster.py bsky_poster_mega.py dashboard_export.py workflow_db.py prepare_parallel_proxies.py prepare_parallel_batches.py test_workflow_db.py
+          python -m py_compile artifact_crypto.py mega_storage.py poster_migrate.py bsky_poster.py bsky_poster_mega.py dashboard_export.py workflow_db.py prepare_parallel_proxies.py prepare_parallel_batches.py test_workflow_db.py
           ! grep -Eq 'google\.oauth2|googleapiclient' bsky_poster_mega.py
           python - <<'PY'
           import os, tempfile
@@ -122,17 +122,280 @@ jobs:
           test -n "$remote"
           echo "PRIMARY_REMOTE=$remote" >> "$GITHUB_ENV"
           echo "MEGA_FOLDER=$MEGA_FOLDER" >> "$GITHUB_ENV"
-          if rclone --config "$RUNNER_TEMP/rclone.conf" lsf "$remote:$MEGA_FOLDER" 2>/dev/null | grep -Fxq database.json; then
-            rclone --config "$RUNNER_TEMP/rclone.conf" copyto "$remote:$MEGA_FOLDER/database.json" database.json
-          else
-            echo "::warning::No database.json found on Mega; using starter schema."
-            cp database.json.example database.json
-          fi
+          rclone --config "$RUNNER_TEMP/rclone.conf" lsf "$remote:$MEGA_FOLDER" > "$RUNNER_TEMP/mega-listing.txt"
+          grep -Fxq "database.json" "$RUNNER_TEMP/mega-listing.txt" || {
+            echo "::error::No canonical database.json exists at $remote:$MEGA_FOLDER; refusing to replace live data with a starter database."
+            exit 1
+          }
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto "$remote:$MEGA_FOLDER/database.json" database.json
           mkdir -p sessions
-          if rclone --config "$RUNNER_TEMP/rclone.conf" lsf "$remote:$MEGA_FOLDER" --dirs-only 2>/dev/null | grep -Eq '^sessions/?$'; then
+          if grep -Eq '^sessions/?
+          python workflow_db.py normalize database.json
+      - name: Generate poster before proxy preparation
+        if: ${{ !inputs.migration_only }}
+        run: python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
+      - name: Pre-assign configured proxies before parallel jobs
+        if: ${{ !inputs.migration_only }}
+        env:
+          START_ROW: ${{ inputs.start_row }}
+          END_ROW: ${{ inputs.end_row }}
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+          MEGA_DB_PATH: database.json
+          MEGA_SESSION_DIR: sessions
+          RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
+          RCLONE_REMOTE_NAMES: ${{ inputs.mega_remote_names }}
+        run: |
+          set -euo pipefail
+          python prepare_parallel_proxies.py
+      - name: Prepare isolated inputs and reserve LinkPlan rows per batch
+        if: ${{ !inputs.migration_only }}
+        env:
+          START_ROW: ${{ inputs.start_row }}
+          END_ROW: ${{ inputs.end_row }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          MEGA_SESSION_DIR: sessions
+        run: |
+          set -euo pipefail
+          python prepare_parallel_batches.py
+      - name: Encrypt database snapshots before artifact upload
+        if: ${{ !inputs.migration_only }}
+        env:
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          python artifact_crypto.py encrypt database.json
+          while IFS= read -r file; do
+            python artifact_crypto.py encrypt "$file"
+          done < <(find batch-inputs -type f -name database.json -print)
+      - name: Back up migration-only database
+        if: ${{ inputs.migration_only }}
+        run: |
+          set -euo pipefail
+          python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
+          python dashboard_export.py
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto database.json "$PRIMARY_REMOTE:$MEGA_FOLDER/database.json"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto bsky_poster_mega.py "$PRIMARY_REMOTE:$MEGA_FOLDER/bsky_poster.py"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard.html "$PRIMARY_REMOTE:$MEGA_FOLDER/dashboard.html"
+          if [ -s dashboard-data.json ]; then
+            rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard-data.json "$PRIMARY_REMOTE:$MEGA_FOLDER/dashboard-data.json"
+          fi
+          rclone --config "$RUNNER_TEMP/rclone.conf" mkdir "$PRIMARY_REMOTE:$MEGA_FOLDER/sessions"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copy sessions "$PRIMARY_REMOTE:$MEGA_FOLDER/sessions"
+      - name: Upload shared baseline for final merge
+        if: ${{ !inputs.migration_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: base-state
+          path: |
+            database.json.enc
+            sessions/
+          if-no-files-found: error
+          retention-days: 2
+      - name: Upload per-batch input snapshots
+        if: ${{ !inputs.migration_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-inputs
+          path: batch-inputs/
+          if-no-files-found: error
+          retention-days: 2
+
+  plan:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.migration_only == false }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.make.outputs.matrix }}
+      batch_count: ${{ steps.make.outputs.batch_count }}
+    steps:
+      - name: Download encrypted batch manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: batch-inputs
+          path: batch-inputs
+      - id: make
+        env:
+          PARALLEL_JOBS: ${{ inputs.parallel_jobs }}
+        run: |
+          set -euo pipefail
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          parallel = int(os.environ["PARALLEL_JOBS"])
+          if parallel < 1 or parallel > 256:
+              raise SystemExit("parallel_jobs must be between 1 and 256.")
+          with open("batch-inputs/manifest.json", encoding="utf-8") as f:
+              manifest = json.load(f)
+          batches = manifest.get("include", [])
+          if not batches:
+              raise SystemExit("No batch entries found in manifest.")
+          print("matrix=" + json.dumps({"include": batches}, separators=(",", ":")))
+          print("batch_count=" + str(len(batches)))
+          print(f"Planned {len(batches)} duplicate-safe batches; max parallel {parallel}.", file=sys.stderr)
+          PY
+
+  poster:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.migration_only == false }}
+    needs: [prepare, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel_jobs) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Download per-batch input snapshots
+        uses: actions/download-artifact@v4
+        with:
+          name: batch-inputs
+          path: batch-inputs
+      - name: Decrypt this run's database snapshots
+        env:
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+        run: python artifact_crypto.py decrypt-tree batch-inputs
+      - name: Select this matrix job's isolated input
+        run: cp -a "batch-inputs/batch-input-${{ matrix.batch }}/." .
+      - name: Install rclone
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+      - name: Configure this runner's Mega access
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF"
+          test -n "$SESSION_ENCRYPTION_KEY"
+          printf '%s\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+          chmod 600 "$RUNNER_TEMP/rclone.conf"
+      - name: Generate poster for this runner
+        run: python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
+      - name: Run this account-row batch
+        env:
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+          MEGA_SESSION_DIR: sessions
+          MEGA_DB_PATH: database.json
+          RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
+          RCLONE_REMOTE_NAME: mega
+          RCLONE_REMOTE_NAMES: ${{ inputs.mega_remote_names }}
+          MEGA_FOLDER: ${{ inputs.mega_folder }}
+        run: |
+          set -euo pipefail
+          echo "Runner batch ${{ matrix.batch }}: Credentials rows ${{ matrix.rows }}"
+          echo "Duplicate account handles are assigned to one batch and processed sequentially."
+          python -u bsky_poster_mega.py --rows "${{ matrix.rows }}"
+      - name: Encrypt this batch database before artifact upload
+        if: always()
+        env:
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+        run: |
+          if [ -f database.json ]; then
+            python artifact_crypto.py encrypt database.json
+          fi
+      - name: Save this batch's isolated database and sessions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-${{ matrix.batch }}
+          path: |
+            database.json.enc
+            sessions/
+            linkplan_allocations.json
+          if-no-files-found: warn
+          retention-days: 2
+
+  merge:
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.migration_only == false && needs.prepare.result == 'success' && needs.plan.result == 'success' && needs.poster.result != 'cancelled' }}
+    needs: [prepare, plan, poster]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Restore original common baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: base-state
+          path: .
+      - name: Decrypt baseline database
+        env:
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+        run: python artifact_crypto.py decrypt database.json.enc
+      - name: Download every batch result
+        uses: actions/download-artifact@v4
+        with:
+          pattern: batch-*
+          path: batch-results
+          merge-multiple: false
+      - name: Configure Mega for the final merge
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF"
+          printf '%s\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+          chmod 600 "$RUNNER_TEMP/rclone.conf"
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+      - name: Decrypt available batch databases and merge successful work
+        env:
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+          EXPECTED_BATCHES: ${{ needs.plan.outputs.batch_count }}
+        run: |
+          set -euo pipefail
+          python artifact_crypto.py decrypt-tree batch-results
+          found="$(find batch-results -type f -name database.json | wc -l)"
+          test "$found" -gt 0 || { echo "::error::No batch database snapshots were uploaded."; exit 1; }
+          python workflow_db.py merge --base database.json --results-dir batch-results --expected-batches "$EXPECTED_BATCHES" --allow-partial
+      - name: Back up merged canonical database and sessions to Mega
+        env:
+          RCLONE_REMOTE_NAMES: ${{ inputs.mega_remote_names }}
+          MEGA_FOLDER: ${{ inputs.mega_folder }}
+        run: |
+          set -euo pipefail
+          remote="$(printf '%s' "$RCLONE_REMOTE_NAMES" | cut -d, -f1 | xargs)"
+          python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
+          python dashboard_export.py
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto database.json "$remote:$MEGA_FOLDER/database.json"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto bsky_poster_mega.py "$remote:$MEGA_FOLDER/bsky_poster.py"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard.html "$remote:$MEGA_FOLDER/dashboard.html"
+          if [ -s dashboard-data.json ]; then
+            rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard-data.json "$remote:$MEGA_FOLDER/dashboard-data.json"
+          fi
+          rclone --config "$RUNNER_TEMP/rclone.conf" mkdir "$remote:$MEGA_FOLDER/sessions"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copy sessions "$remote:$MEGA_FOLDER/sessions"
+      - name: Encrypt merged database before artifact upload
+        if: always()
+        env:
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+        run: |
+          if [ -f database.json ]; then
+            python artifact_crypto.py encrypt database.json
+          fi
+      - name: Upload merged run artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluesky-mega-json-${{ github.run_number }}
+          path: |
+            database.json.enc
+            dashboard-data.json
+            dashboard.html
+          if-no-files-found: warn
+          retention-days: 30
+ "$RUNNER_TEMP/mega-listing.txt"; then
             rclone --config "$RUNNER_TEMP/rclone.conf" copy "$remote:$MEGA_FOLDER/sessions" sessions
           else
-            echo "No encrypted sessions folder exists yet; first-login setup."
+            echo "No sessions directory exists on Mega yet."
           fi
           python workflow_db.py normalize database.json
       - name: Generate poster before proxy preparation
