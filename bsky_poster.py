@@ -3179,24 +3179,36 @@ def load_profile_preview_data(handle, cfg):
         print(f"[pin-preview] no Profiledata row with image_filename matched {handle}.")
         return None
     if len(matches) > 1:
-        print(f"[pin-preview] multiple Profiledata rows match {handle}; using first exact match (row {matches[0]}).")
+        print(f"[pin-preview] {len(matches)} Profiledata rows match {handle}; "
+              "selecting the first row not already posted.")
 
-    row_num = matches[0]
-    status_values = [
-        cell(values, row_num, preview_status_col),
-        cell(values, row_num, header.get("PREVIEW_STATUS")),
-        cell(values, row_num, header.get("POST_STATUS")),
-        cell(values, row_num, header.get("STATUS")),
-        cell(values, row_num, header.get("IS_POSTED")),
-        cell(values, row_num, header.get("POSTED")),
-    ]
-    already_posted = any(
-        str(value).strip().lower() in {
+    def _profile_row_state(row_num):
+        status_values = [
+            cell(values, row_num, preview_status_col),
+            cell(values, row_num, header.get("PREVIEW_STATUS")),
+            cell(values, row_num, header.get("POST_STATUS")),
+            cell(values, row_num, header.get("STATUS")),
+            cell(values, row_num, header.get("IS_POSTED")),
+            cell(values, row_num, header.get("POSTED")),
+        ]
+        states = [str(value).strip().lower() for value in status_values if value]
+        posted = any(state in {
             "posted", "published", "complete", "completed", "done", "success",
             "already posted", "true", "yes", "1",
-        }
-        for value in status_values if value
-    )
+        } for state in states)
+        uncertain = any(
+            state.startswith("uncertain") or state.startswith("claimed")
+            for state in states
+        )
+        return posted, uncertain, next((state for state in states if state), "")
+
+    row_states = [(row_num, *_profile_row_state(row_num)) for row_num in matches]
+    pending = [item for item in row_states if not item[1] and not item[2]]
+    selected = pending[0] if pending else row_states[0]
+    row_num, already_posted, blocked, row_status = selected
+    if not pending and blocked:
+        print(f"[pin-preview] matching Profiledata row {row_num} has state "
+              f"{row_status!r}; refusing an automatic retry.")
     return {
         "tab": tab,
         "row": row_num,
@@ -3204,6 +3216,8 @@ def load_profile_preview_data(handle, cfg):
         "bio": cell(values, row_num, bio_col) if bio_col else "",
         "name": cell(values, row_num, name_col) if name_col else "",
         "already_posted": already_posted,
+        "blocked": blocked,
+        "status": row_status,
         "status_col": preview_status_col,
         "uri_col": preview_uri_col,
     }
@@ -3627,8 +3641,9 @@ def run_pin_preview(client, handle, cfg):
         embed = None
         if mode == "custom":
             profile_entry = load_profile_preview_data(handle, cfg)
-            if profile_entry and profile_entry["already_posted"]:
-                print(f"[pin-preview] Profiledata row {profile_entry['row']} is already marked posted; skipping duplicate preview.")
+            if profile_entry and (profile_entry["already_posted"] or profile_entry["blocked"]):
+                print(f"[pin-preview] Profiledata row {profile_entry['row']} is already "
+                      f"{profile_entry['status'] or 'posted/claimed'}; skipping duplicate preview.")
                 return
             if not profile_entry:
                 raise LinkPreviewNotReady(
@@ -3653,8 +3668,9 @@ def run_pin_preview(client, handle, cfg):
                     raise LinkPreviewNotReady(
                         f"OG preview unavailable and no Profiledata row matched {handle}."
                     )
-                if profile_entry["already_posted"]:
-                    print(f"[pin-preview] Profiledata row {profile_entry['row']} is already marked posted; "
+                if profile_entry["already_posted"] or profile_entry["blocked"]:
+                    print(f"[pin-preview] Profiledata row {profile_entry['row']} is already "
+                          f"{profile_entry['status'] or 'posted/claimed'}; "
                           "not publishing a duplicate custom preview.")
                     return
                 embed = build_profiledata_preview_embed(
