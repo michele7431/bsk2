@@ -3123,17 +3123,15 @@ def _personalize_profile_preview_text(value, handle, link_url):
     """Resolve explicit profile-data placeholders without altering normal @mentions."""
     text = str(value or "")
     bare_handle = str(handle or "").strip().lstrip("@")
-    replacements = {
-        "{username}": bare_handle,
-        "{bsky_username}": bare_handle,
-        "{handle}": bare_handle,
-        "@username": "@" + bare_handle,
-        "@handle": "@" + bare_handle,
-        "{link}": str(link_url or ""),
-        "{url}": str(link_url or ""),
-    }
-    for old, new in replacements.items():
-        text = text.replace(old, new)
+    text = re.sub(
+        r"(?i)\\{(?:username|bsky_username|bsky_handle|handle)\\}",
+        bare_handle, text,
+    )
+    text = re.sub(
+        r"(?i)@(?:username|bsky_username|bsky_handle|handle)\\b",
+        "@" + bare_handle, text,
+    )
+    text = re.sub(r"(?i)\\{(?:link|url)\\}", str(link_url or ""), text)
     return text.strip()
 
 
@@ -3189,9 +3187,14 @@ def load_profile_preview_data(handle, cfg):
         cell(values, row_num, header.get("PREVIEW_STATUS")),
         cell(values, row_num, header.get("POST_STATUS")),
         cell(values, row_num, header.get("STATUS")),
+        cell(values, row_num, header.get("IS_POSTED")),
+        cell(values, row_num, header.get("POSTED")),
     ]
     already_posted = any(
-        str(value).strip().lower() in {"posted", "published", "complete", "completed", "done", "success", "already posted"}
+        str(value).strip().lower() in {
+            "posted", "published", "complete", "completed", "done", "success",
+            "already posted", "true", "yes", "1",
+        }
         for value in status_values if value
     )
     return {
