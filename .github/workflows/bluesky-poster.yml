@@ -11,26 +11,21 @@ on:
         type: boolean
         default: true
       batch_number:
-        description: "Batch number (1 = first 10 accounts, 2 = next 10, etc.)"
+        description: "Batch number (1 = rows 1-10, 2 = rows 11-20, etc.)"
         required: true
         default: "1"
       batch_size:
-        description: "Accounts per separate workflow run (maximum 10)"
+        description: "Accounts per run (maximum 10)"
         required: true
         default: "10"
-      auto_continue:
-        description: "Automatically queue the next batch as a separate workflow run"
-        required: true
-        type: boolean
-        default: true
       account_action:
-        description: "Manage selected accounts without deleting their rows"
+        description: "Optional: pause or re-enable selected account rows"
         required: true
         type: choice
         options: [none, disable, enable]
         default: none
       account_rows:
-        description: "Credentials data row numbers, comma-separated (for disable/enable)"
+        description: "Credentials data row numbers, comma-separated (example: 3,8,14)"
         required: false
         default: ""
       state_remote_name:
@@ -48,7 +43,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 concurrency:
   group: bluesky-poster-mega-json
@@ -161,7 +155,7 @@ jobs:
               raise SystemExit("Restored database has no Credentials rows; refusing to proceed.")
           print(f"Restored Credentials={len(c['rows'])}; tables={len(t)}")
           PY
-      - name: Apply optional account enable/disable changes
+      - name: Apply account pause or re-enable changes
         env:
           ACCOUNT_ACTION: ${{ inputs.account_action }}
           ACCOUNT_ROWS: ${{ inputs.account_rows }}
@@ -171,37 +165,36 @@ jobs:
           from pathlib import Path
           p=Path("database.json")
           db=json.loads(p.read_text(encoding="utf-8"))
-          tables=db["tables"]
-          key=next(k for k in tables if k.casefold()=="credentials")
-          table=tables[key]
-          headers=table.get("headers",[])
-          rows=table.get("rows",[])
+          key=next(k for k in db["tables"] if k.casefold()=="credentials")
+          t=db["tables"][key]
+          headers=t.get("headers",[])
+          rows=t.get("rows",[])
           idx={str(h).strip().casefold():i for i,h in enumerate(headers)}
           action=os.getenv("ACCOUNT_ACTION","none")
-          requested=[int(x.strip()) for x in os.getenv("ACCOUNT_ROWS","").split(",") if x.strip()]
+          numbers=[int(x.strip()) for x in os.getenv("ACCOUNT_ROWS","").split(",") if x.strip()]
           if action not in ("none","disable","enable"):
               raise SystemExit("Invalid account_action")
           if action!="none":
-              if not requested:
+              if not numbers:
                   raise SystemExit("Enter account_rows, e.g. 3,8,14")
               status_i=idx.get("account_status")
               if status_i is None:
                   headers.append("ACCOUNT_STATUS")
                   status_i=len(headers)-1
-              for n in requested:
+              for n in numbers:
                   if n<1 or n>len(rows):
                       raise SystemExit(f"Credentials data row {n} is out of range")
                   while len(rows[n-1])<len(headers):
                       rows[n-1].append("")
-                  current=str(rows[n-1][status_i] or "").strip().lower()
+                  old=str(rows[n-1][status_i] or "").strip().lower()
                   if action=="disable":
                       rows[n-1][status_i]="Disabled by user"
-                  elif current in ("disabled by user","paused by user","disabled","paused",""):
+                  elif old in ("disabled by user","paused by user","disabled","paused",""):
                       rows[n-1][status_i]="Active"
               p.write_text(json.dumps(db,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-              print(f"Updated {len(requested)} Credentials row(s): {action}. Rows were preserved.")
+              print(f"{action} applied to Credentials rows {numbers}; rows were not deleted.")
           else:
-              print("No account-management changes requested.")
+              print("No account changes requested.")
           PY
 
       - name: Create timestamped pre-run backup on Mega
@@ -230,7 +223,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$BATCH_NUMBER" =~ ^[1-9][0-9]*$ && "$BATCH_SIZE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Batch number and size must be positive integers"; exit 1; }
-          (( BATCH_SIZE <= 10 )) || { echo "::error::Maximum batch_size is 10"; exit 1; }
+          (( BATCH_SIZE <= 10 )) || { echo "::error::batch_size cannot exceed 10"; exit 1; }
           python - <<'PY'
           import json, os, subprocess
           from pathlib import Path
@@ -241,32 +234,24 @@ jobs:
           idx={str(h).strip().casefold():i for i,h in enumerate(headers)}
           status_i=idx.get("account_status")
           handle_i=idx.get("bsky_handle")
-          total=len(rows)
           batch=int(os.environ["BATCH_NUMBER"])
           size=int(os.environ["BATCH_SIZE"])
           start=(batch-1)*size+1
-          end=min(batch*size,total)
-          with open(os.environ["GITHUB_ENV"],"a") as f:
-              f.write(f"TOTAL_ROWS={total}\n")
-              f.write(f"BATCH_START={start}\n")
-              f.write(f"BATCH_END={end}\n")
-          print(f"Batch {batch}: Credentials rows {start}-{end} of {total}. This is one separate GitHub Actions run.")
-          if start>total:
-              print("This batch is beyond the last account; nothing to process.")
+          end=min(batch*size,len(rows))
+          print(f"SEPARATE BATCH {batch}: Credentials rows {start}-{end} of {len(rows)}")
           for rowno in range(start,end+1):
               row=rows[rowno-1]
               handle=str(row[handle_i] if handle_i is not None and handle_i<len(row) else "").strip()
               status=str(row[status_i] if status_i is not None and status_i<len(row) else "").strip().lower()
-              blocked=any(x in status for x in ("banned","suspended","taken down","auth failed","disabled","paused"))
-              if not handle or blocked:
-                  print(f"SKIP Credentials row {rowno}: {'empty handle' if not handle else 'status='+status}")
+              if not handle or any(x in status for x in ("banned","suspended","taken down","auth failed","disabled","paused")):
+                  print(f"SKIP row {rowno}: {'missing handle' if not handle else status}")
                   continue
               print(f"Processing Credentials data row {rowno} (@{handle})")
               env=os.environ.copy()
               env["ACCOUNT_ROW"]=str(rowno)
               result=subprocess.run(["python","-u","bsky_poster_mega.py","--once"],env=env)
               if result.returncode:
-                  raise SystemExit(f"Row {rowno} failed with exit code {result.returncode}. Remaining rows in this batch were not started; fix the issue and rerun batch {batch}.")
+                  raise SystemExit(f"Row {rowno} failed with exit code {result.returncode}; rerun batch {batch} after fixing the error.")
           PY
       - name: Export dashboard data
         if: always()
@@ -296,37 +281,3 @@ jobs:
             rclone --config "$RUNNER_TEMP/rclone.conf" copy sessions "$REMOTE:$MEGA_FOLDER/sessions"
           fi
           echo "Mega database and encrypted sessions uploaded."
-      - name: Queue next batch as a separate workflow run
-        if: ${{ success() && inputs.migration_only == false && inputs.auto_continue == true && fromJSON(env.BATCH_END) < fromJSON(env.TOTAL_ROWS) }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEXT_BATCH: ${{ fromJSON(inputs.batch_number) + 1 }}
-          BATCH_SIZE: ${{ inputs.batch_size }}
-          STATE_REMOTE: ${{ inputs.state_remote_name }}
-          MEDIA_BASE: ${{ inputs.media_remote_base }}
-          MEGA_FOLDER: ${{ inputs.mega_folder }}
-          AUTO_CONTINUE: ${{ inputs.auto_continue }}
-        run: |
-          set -euo pipefail
-          payload="$(jq -n --arg batch "$NEXT_BATCH" --arg size "$BATCH_SIZE" --arg state "$STATE_REMOTE" --arg media "$MEDIA_BASE" --arg folder "$MEGA_FOLDER" --arg auto "$AUTO_CONTINUE" '{
-            ref:"main",
-            inputs:{
-              migration_only:"false",
-              batch_number:$batch,
-              batch_size:$size,
-              auto_continue:$auto,
-              account_action:"none",
-              account_rows:"",
-              state_remote_name:$state,
-              media_remote_base:$media,
-              mega_folder:$folder
-            }
-          }')"
-          curl --fail-with-body -sS -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/bluesky-poster.yml/dispatches" \
-            -d "$payload"
-          echo "Queued batch $NEXT_BATCH. It will start as a new run after this run releases the workflow concurrency lock."
-
