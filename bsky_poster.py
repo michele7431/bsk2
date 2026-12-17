@@ -2078,6 +2078,11 @@ def load_post_plan(force_refresh=False):
         status   = cell(values, excel_row, status_idx) if status_idx else ""
         if not fname:
             continue
+        # A runner may publish only PostPlan rows allocated to its own batch.
+        # Other rows are explicitly reserved in that runner's isolated snapshot.
+        status_normalized = str(status).strip().upper()
+        if status_normalized.startswith("CLAIMED_") or status_normalized.startswith("UNCERTAIN"):
+            continue
         entry = {"caption": caption, "hashtags": hashtags, "row": excel_row, "status": status}
         plan_exact[fname]         = entry
         plan_lower[fname.lower()] = entry
