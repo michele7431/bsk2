@@ -45,7 +45,10 @@ def main():
             snapshot["tables"]["Report"]["rows"].append(row)
             folder = root / "batch-results" / f"batch-{number}"
             dump(folder / "database.json", snapshot)
-            dump(folder / "linkplan_allocations.json", {"LinkPlan": [idx + 2]})
+            dump(folder / "linkplan_allocations.json", {
+                "LinkPlan": [idx + 2],
+                "PostPlan": [idx + 2],
+            })
             (folder / "sessions").mkdir(parents=True)
             (folder / "sessions" / f"{handle}.session.enc").write_bytes(handle.encode())
 
