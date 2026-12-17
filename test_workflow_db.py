@@ -62,7 +62,7 @@ def main():
             # Every runner gets the same starting session. Only Alice's runner
             # changes it; Bob's unchanged copy must not trigger a conflict.
             (folder / "sessions" / "shared.session.enc").write_bytes(
-                b"updated-session" if handle == "alice" else b"starting-session"
+                b"updated-session" if handle == "alice" else b"different-updated-session"
             )
 
         workflow_db.merge(root / "database.json", root / "batch-results", 2)
