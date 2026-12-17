@@ -3886,7 +3886,8 @@ def run_once_entrypoint():
         sys.exit(0)
     except AccountTakenDownError as exc:
         _handle_account_banned(exc)
-        sys.exit(1)
+        print("⏭️ Account is banned/suspended or authentication is invalid; skipping this row.")
+        sys.exit(0)
     except Exception as exc:
         print(f"Error during cycle: {type(exc).__name__}: {exc}")
         traceback.print_exc()
