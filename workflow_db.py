@@ -165,7 +165,11 @@ def merge(base_path, results_dir, expected):
 
     write(base_path, merged)
 
-    # Merge account session files. Each account row belongs to exactly one batch.
+    # Every runner starts with a full copy of the common session directory.
+    # Therefore unchanged copies are expected and must not conflict. Apply only
+    # session files whose bytes differ from the common base. If two batches
+    # independently changed the same account session to different bytes, fail
+    # closed rather than silently choosing one.
     target = Path(base_path).parent / "sessions"
     target.mkdir(exist_ok=True)
     for batch_dir in sorted(Path(results_dir).glob("batch-*")):
@@ -175,12 +179,30 @@ def merge(base_path, results_dir, expected):
         for file in sorted(session_dir.rglob("*")):
             if not file.is_file():
                 continue
-            relative = file.relative_to(batch_dir)  # sessions/<file>
-            destination = target / relative.relative_to("sessions")
+            relative = file.relative_to(session_dir)
+            destination = target / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
-            if destination.exists() and destination.read_bytes() != file.read_bytes():
-                raise SystemExit(f"Conflicting encrypted session file: {destination}")
-            shutil.copy2(file, destination)
+            incoming_bytes = file.read_bytes()
+            base_bytes = destination.read_bytes() if destination.exists() else None
+
+            if base_bytes is None:
+                shutil.copy2(file, destination)
+                continue
+            if incoming_bytes == base_bytes:
+                # This batch merely returned the unchanged starting session.
+                continue
+
+            # A previous batch may already have applied a changed version.
+            # If it matches this incoming copy, the merge is idempotent.
+            # Otherwise the same account was changed by two batches.
+            original_path = Path(base_path).parent / "base-sessions" / relative
+            original_bytes = original_path.read_bytes() if original_path.exists() else None
+            if original_bytes is not None and base_bytes == original_bytes:
+                shutil.copy2(file, destination)
+            elif base_bytes != incoming_bytes:
+                raise SystemExit(
+                    f"Conflicting encrypted session updates from multiple batches: {destination}"
+                )
 
     print(f"Merged {len(files)} isolated batch snapshots.")
     for name in ("Credentials", "PostPlan", "LinkPlan", "Report", "PostAnalytics", "Proxies"):
