@@ -2540,7 +2540,7 @@ def wait_for_og_preview(client, url, cfg, max_checks=None):
             break
         time.sleep(interval)
 
-    if cfg["link_preview_on_timeout"] == "skip":
+    if cfg["link_preview_on_timeout"] == "skip" and max_checks is None:
         raise LinkPreviewNotReady(f"Open Graph preview for {url} not ready after {wait}s.")
     print(f"[og-preview] not fully ready after {wait}s — posting with what we have.")
     return best
