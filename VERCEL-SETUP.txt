@@ -1,0 +1,39 @@
+Bluesky Poster - Vercel dashboard deployment
+
+Files in this bundle:
+- dashboard_export.py
+- dashboard.html
+- .github/workflows/bluesky-poster.yml
+
+Copy these files into the matching paths in your repository. Keep the existing
+workflow helper files (especially workflow_db.py, mega_storage.py, poster_migrate.py,
+requirements.txt, and the poster scripts) because the workflow uses them.
+
+GitHub repository Actions secrets required:
+- RCLONE_CONF (existing Mega/rclone configuration)
+- SESSION_ENCRYPTION_KEY (existing Fernet key)
+- VERCEL_TOKEN (Vercel access token)
+- VERCEL_ORG_ID (Vercel team/account ID)
+- VERCEL_PROJECT_ID (Vercel project ID)
+
+Vercel project:
+- Set the Vercel project Root Directory to the repository root.
+- The workflow copies dashboard.html to index.html before deployment, so the
+  dashboard opens at the Vercel site's root URL.
+- The CLI uses VERCEL_ORG_ID and VERCEL_PROJECT_ID from the GitHub Actions
+  environment; do not commit .vercel/project.json or any token.
+
+First deployment / data refresh:
+1. Push the corrected files to the main branch. This validates the code and
+   deploys the dashboard shell. If dashboard-data.json is not committed yet,
+   an empty initial payload is used.
+2. In GitHub Actions, run "Bluesky Poster (Mega JSON)" with migration_only=true.
+   This restores the canonical Mega database, exports dashboard-data.json,
+   preserves prior batch history from Mega, uploads the files to Mega, and
+   deploys the fresh dashboard payload to Vercel.
+3. To publish/process accounts, run it separately with migration_only=false.
+
+Parallel processing now reserves LinkPlan rows per runner and uses the existing
+three-way merge helper to merge Credentials, LinkPlan, Report, PostAnalytics,
+and encrypted sessions. A conflicting shared-row update fails safely instead
+of silently overwriting canonical data.
