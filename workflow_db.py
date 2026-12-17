@@ -166,12 +166,15 @@ def merge(base_path, results_dir, expected):
     write(base_path, merged)
 
     # Every runner starts with a full copy of the common session directory.
-    # Therefore unchanged copies are expected and must not conflict. Apply only
-    # session files whose bytes differ from the common base. If two batches
-    # independently changed the same account session to different bytes, fail
-    # closed rather than silently choosing one.
+    # Snapshot the canonical starting bytes before applying any batch changes.
+    # Ignore unchanged copies; apply a single changed copy; reject divergent
+    # changes to the same account session from separate batches.
     target = Path(base_path).parent / "sessions"
     target.mkdir(exist_ok=True)
+    base_sessions = {
+        file.relative_to(target): file.read_bytes()
+        for file in target.rglob("*") if file.is_file()
+    }
     for batch_dir in sorted(Path(results_dir).glob("batch-*")):
         session_dir = batch_dir / "sessions"
         if not session_dir.exists():
@@ -183,26 +186,24 @@ def merge(base_path, results_dir, expected):
             destination = target / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             incoming_bytes = file.read_bytes()
-            base_bytes = destination.read_bytes() if destination.exists() else None
+            original_bytes = base_sessions.get(relative)
+            current_bytes = destination.read_bytes() if destination.exists() else None
 
-            if base_bytes is None:
+            if incoming_bytes == original_bytes:
+                continue  # This batch returned its unchanged starting session.
+            if current_bytes == incoming_bytes:
+                continue  # Same update was already applied by another artifact.
+            if current_bytes == original_bytes:
+                shutil.copy2(file, destination)
+                continue  # First and only changed copy for this account.
+
+            if original_bytes is None and current_bytes is None:
                 shutil.copy2(file, destination)
                 continue
-            if incoming_bytes == base_bytes:
-                # This batch merely returned the unchanged starting session.
-                continue
 
-            # A previous batch may already have applied a changed version.
-            # If it matches this incoming copy, the merge is idempotent.
-            # Otherwise the same account was changed by two batches.
-            original_path = Path(base_path).parent / "base-sessions" / relative
-            original_bytes = original_path.read_bytes() if original_path.exists() else None
-            if original_bytes is not None and base_bytes == original_bytes:
-                shutil.copy2(file, destination)
-            elif base_bytes != incoming_bytes:
-                raise SystemExit(
-                    f"Conflicting encrypted session updates from multiple batches: {destination}"
-                )
+            raise SystemExit(
+                f"Conflicting encrypted session updates from multiple batches: {destination}"
+            )
 
     print(f"Merged {len(files)} isolated batch snapshots.")
     for name in ("Credentials", "PostPlan", "LinkPlan", "Report", "PostAnalytics", "Proxies"):
