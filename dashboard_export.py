@@ -1,262 +1,167 @@
 #!/usr/bin/env python3
-"""Export the Mega JSON database into the static Vercel dashboard payload.
-
-Supported database layouts:
-  * normalized: {"tables": {"Report": {"headers": [...], "rows": [...]}}}
-  * legacy:     {"tabs": {"Report": [[header, ...], [row, ...]]}}
-
-The export intentionally contains account handles/status and public analytics only;
-credential passwords, app passwords, session tokens, and other secret columns are
-never copied to dashboard-data.json.
-"""
+"""Export a safe, deduplicated public analytics snapshot for the Bluesky dashboard."""
 from __future__ import annotations
-
-import json
-import os
-import tempfile
+import json, os, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
-def utc_now() -> str:
+def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def load_database(path: Path) -> dict[str, Any]:
+def load_db(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise SystemExit(f"Database file does not exist: {path}")
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except Exception as exc:
-        raise SystemExit(f"Cannot read database JSON {path}: {exc}") from exc
+        raise SystemExit(f"Cannot read database JSON: {exc}") from exc
     if not isinstance(value, dict):
-        raise SystemExit("Database JSON root must be an object.")
+        raise SystemExit("Database root must be a JSON object")
     return value
 
 
-def get_table(db: dict[str, Any], wanted: str) -> tuple[list[str], list[list[Any]]]:
-    tables = db.get("tables")
-    if not isinstance(tables, dict):
-        tables = db.get("tabs")
-    if not isinstance(tables, dict):
-        return [], []
-
-    table = next((v for k, v in tables.items()
-                  if str(k).strip().casefold() == wanted.casefold()), None)
+def get_table(db: dict[str, Any], name: str) -> tuple[list[str], list[list[Any]]]:
+    tables = db.get("tables") or db.get("tabs") or {}
+    table = next((v for k, v in tables.items() if str(k).strip().casefold() == name.casefold()), None)
     if table is None:
         return [], []
-
     if isinstance(table, list):
         if not table:
             return [], []
         headers = [str(x).strip() for x in table[0]]
-        rows = [list(row) if isinstance(row, (list, tuple)) else [row]
-                for row in table[1:]]
-        return headers, rows
-
-    if not isinstance(table, dict):
+        rows = table[1:]
+    elif isinstance(table, dict):
+        headers = [str(x).strip() for x in table.get("headers", [])]
+        rows = table.get("rows", table.get("data", []))
+    else:
         return [], []
-    headers = table.get("headers", [])
-    rows = table.get("rows", table.get("data", []))
-    if not isinstance(headers, list) or not isinstance(rows, list):
-        raise SystemExit(f"Table {wanted} has an invalid headers/rows structure.")
-    return [str(x).strip() for x in headers], [
-        list(row) if isinstance(row, (list, tuple)) else [row] for row in rows
-    ]
+    return headers, [list(r) if isinstance(r, (list, tuple)) else [r] for r in rows]
 
 
-def row_objects(headers: list[str], rows: list[list[Any]]) -> list[dict[str, Any]]:
-    result: list[dict[str, Any]] = []
-    for row in rows:
-        if not any(str(value).strip() for value in row if value is not None):
-            continue
-        result.append({header: (row[i] if i < len(row) else "")
-                       for i, header in enumerate(headers) if header})
-    return result
+def objects(headers: list[str], rows: list[list[Any]]) -> list[dict[str, Any]]:
+    return [{h: (r[i] if i < len(r) else "") for i, h in enumerate(headers) if h}
+            for r in rows if any(str(v).strip() for v in r if v is not None)]
 
 
-def field(record: dict[str, Any], name: str, default: Any = "") -> Any:
-    wanted = name.casefold()
-    for key, value in record.items():
-        if str(key).strip().casefold() == wanted:
-            return value
-    return default
+def get(rec: dict[str, Any], key: str, default: Any = "") -> Any:
+    return next((v for k, v in rec.items() if str(k).strip().casefold() == key.casefold()), default)
 
 
-def number(value: Any) -> int:
-    try:
-        return int(float(value or 0))
-    except (ValueError, TypeError, OverflowError):
-        return 0
+def num(v: Any) -> int:
+    try: return int(float(v or 0))
+    except (TypeError, ValueError, OverflowError): return 0
 
 
-def clean_handle(value: Any) -> str:
-    return str(value or "").strip().lstrip("@")
+def handle(v: Any) -> str:
+    return str(v or "").strip().lstrip("@")
 
 
-def load_previous(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        return {}
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else {}
-    except Exception as exc:
-        print(f"Warning: ignoring unreadable previous dashboard JSON ({exc}).")
-        return {}
+def stamp(v: Any) -> str:
+    return str(v or "").strip()
 
 
-def make_batch_history(previous: dict[str, Any]) -> list[dict[str, Any]]:
-    history = previous.get("batchHistory", [])
-    if not isinstance(history, list):
-        history = []
-    batches = [item for item in history if isinstance(item, dict)]
-
-    run_id = os.getenv("GITHUB_RUN_ID", "").strip()
-    if run_id:
-        batches = [item for item in batches if str(item.get("runId", "")) != run_id]
-        repository = os.getenv("GITHUB_REPOSITORY", "")
-        batches.append({
-            "runId": run_id,
-            "runNumber": os.getenv("GITHUB_RUN_NUMBER", ""),
-            "workflow": os.getenv("GITHUB_WORKFLOW", "Bluesky Poster (Mega JSON)"),
-            "repository": repository,
-            "sha": os.getenv("GITHUB_SHA", ""),
-            "updatedAt": utc_now(),
-            "status": os.getenv("GITHUB_RUN_STATUS", "completed"),
-            "url": (f"https://github.com/{repository}/actions/runs/{run_id}"
-                    if repository else ""),
-        })
-
-    batches.sort(key=lambda item: str(item.get("updatedAt", "")), reverse=True)
-    return batches[:200]
-
-
-def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+def write_atomic(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+            f.write("\n"); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, path)
     finally:
-        try:
-            os.unlink(temporary)
-        except FileNotFoundError:
-            pass
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
 
 
 def main() -> None:
-    database_path = Path(os.getenv("MEGA_DB_PATH") or os.getenv("BLUESKY_DB_PATH") or "database.json")
-    output_path = Path(os.getenv("DASHBOARD_OUTPUT", "dashboard-data.json"))
-    previous_path = Path(os.getenv("PREVIOUS_DASHBOARD_JSON", "dashboard-data.previous.json"))
+    db_path = Path(os.getenv("MEGA_DB_PATH") or os.getenv("BLUESKY_DB_PATH") or "database.json")
+    out_path = Path(os.getenv("DASHBOARD_OUTPUT", "dashboard-data.json"))
+    db = load_db(db_path)
+    rh, rr = get_table(db, "Report")
+    ah, ar = get_table(db, "PostAnalytics")
+    ch, cr = get_table(db, "Credentials")
+    report_rows, snapshot_rows, credential_data = objects(rh, rr), objects(ah, ar), cr
 
-    db = load_database(database_path)
-    report_headers, report_rows = get_table(db, "Report")
-    analytics_headers, analytics_rows = get_table(db, "PostAnalytics")
-    credential_headers, credential_data = get_table(db, "Credentials")
+    # Remove duplicate report entries by account + timestamp. Keep the last occurrence.
+    report_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for rec in report_rows:
+        h = handle(get(rec, "Handle")); ts = stamp(get(rec, "Timestamp (UTC)"))
+        if h and ts:
+            report_by_key[(h.casefold(), ts)] = rec
+    clean_reports = list(report_by_key.values())
 
-    reports = row_objects(report_headers, report_rows)
-    snapshots = row_objects(analytics_headers, analytics_rows)
-
-    # Preserve the latest public analytics snapshot for each post URI.
-    latest_by_uri: dict[str, dict[str, Any]] = {}
-    for record in snapshots:
-        uri = str(field(record, "Post URI")).strip()
-        if not uri:
-            continue
-        stamp = str(field(record, "Snapshot UTC"))
-        old = latest_by_uri.get(uri)
-        if old is None or stamp >= str(field(old, "Snapshot UTC")):
-            latest_by_uri[uri] = record
-
-    # Keep every Credentials data-row index (including blank rows) so row numbers
-    # shown in the dashboard match the workflow_dispatch start_row/account_rows.
-    credential_rows: list[dict[str, Any]] = []
-    for row_number, values in enumerate(credential_data, start=1):
-        if not any(str(value).strip() for value in values if value is not None):
-            continue
-        record = {header: (values[i] if i < len(values) else "")
-                  for i, header in enumerate(credential_headers) if header}
-        handle = clean_handle(field(record, "BSKY_HANDLE"))
-        if not handle:
-            continue
-        credential_rows.append({
-            "row": row_number,
-            "handle": handle,
-            "status": str(field(record, "ACCOUNT_STATUS")).strip() or "Unmarked",
-        })
-
-    # Keep the most recent account report for each handle.
+    history = []
     latest_accounts: dict[str, dict[str, Any]] = {}
-    history: list[dict[str, Any]] = []
-    for record in reports:
-        handle = clean_handle(field(record, "Handle"))
-        if not handle:
-            continue
-        item = {
-            "timestamp": field(record, "Timestamp (UTC)"),
-            "handle": handle,
-            "followers": number(field(record, "Followers")),
-            "gained": number(field(record, "Gained")),
-            "topPost": field(record, "Top Post"),
-            "engagement": number(field(record, "Engagement")),
-            "status": field(record, "Status"),
-        }
-        history.append(record)
-        key = handle.casefold()
-        if (key not in latest_accounts or
-                str(item["timestamp"]) >= str(latest_accounts[key]["timestamp"])):
+    for rec in clean_reports:
+        h = handle(get(rec, "Handle"))
+        item = {"timestamp": stamp(get(rec, "Timestamp (UTC)")), "handle": h,
+                "followers": num(get(rec, "Followers")), "gained": num(get(rec, "Gained")),
+                "topPost": str(get(rec, "Top Post")), "engagement": num(get(rec, "Engagement")),
+                "status": str(get(rec, "Status"))}
+        history.append(item)
+        key = h.casefold()
+        if key not in latest_accounts or item["timestamp"] > latest_accounts[key]["timestamp"]:
             latest_accounts[key] = item
+    history.sort(key=lambda x: x["timestamp"], reverse=True)
 
-    posts: list[dict[str, Any]] = []
-    for record in latest_by_uri.values():
-        handle = clean_handle(field(record, "Handle"))
-        account = latest_accounts.get(handle.casefold(), {})
-        posts.append({
-            "snapshotAt": field(record, "Snapshot UTC"),
-            "handle": handle,
-            "followers": number(field(record, "Followers at snapshot")),
-            "uri": field(record, "Post URI"),
-            "url": field(record, "Post URL"),
-            "createdAt": field(record, "Post created UTC"),
-            "caption": field(record, "Full caption"),
-            "hashtags": field(record, "Hashtags"),
-            "likes": number(field(record, "Likes")),
-            "replies": number(field(record, "Replies")),
-            "reposts": number(field(record, "Reposts")),
-            "quotes": number(field(record, "Quotes")),
-            "engagement": number(field(record, "Engagement")),
-            "saves": None,
-            "followerGained": number(account.get("gained", 0)),
-        })
+    # Latest snapshot per URI only; historical snapshots remain available for audits.
+    latest_post: dict[str, dict[str, Any]] = {}
+    for rec in snapshot_rows:
+        uri = str(get(rec, "Post URI")).strip()
+        if not uri: continue
+        old = latest_post.get(uri)
+        if old is None or stamp(get(rec, "Snapshot UTC")) >= stamp(get(old, "Snapshot UTC")):
+            latest_post[uri] = rec
+    posts = []
+    for rec in latest_post.values():
+        h = handle(get(rec, "Handle")); acc = latest_accounts.get(h.casefold(), {})
+        posts.append({"snapshotAt": stamp(get(rec, "Snapshot UTC")), "handle": h,
+            "followers": num(get(rec, "Followers at snapshot")), "uri": str(get(rec, "Post URI")),
+            "url": str(get(rec, "Post URL")), "createdAt": stamp(get(rec, "Post created UTC")),
+            "caption": str(get(rec, "Full caption")), "hashtags": str(get(rec, "Hashtags")),
+            "likes": num(get(rec, "Likes")), "replies": num(get(rec, "Replies")),
+            "reposts": num(get(rec, "Reposts")), "quotes": num(get(rec, "Quotes")),
+            "engagement": num(get(rec, "Engagement")), "saves": None,
+            "followerGained": num(acc.get("gained", 0))})
+    posts.sort(key=lambda x: x["createdAt"], reverse=True)
 
-    previous = load_previous(previous_path)
-    payload = {
-        "schemaVersion": 2,
-        "generatedAt": utc_now(),
+    credentials = []
+    for row_no, values in enumerate(credential_data, start=1):
+        if not any(str(v).strip() for v in values if v is not None): continue
+        rec = {h: (values[i] if i < len(values) else "") for i, h in enumerate(ch) if h}
+        h = handle(get(rec, "BSKY_HANDLE"))
+        if h:
+            credentials.append({"row": row_no, "handle": h,
+                "status": str(get(rec, "ACCOUNT_STATUS")).strip() or "Unmarked"})
+
+    previous_path = Path(os.getenv("PREVIOUS_DASHBOARD_JSON", "dashboard-data.previous.json"))
+    previous = {}
+    if previous_path.is_file():
+        try: previous = json.loads(previous_path.read_text(encoding="utf-8"))
+        except Exception: previous = {}
+    batches = [x for x in previous.get("batchHistory", []) if isinstance(x, dict)] if isinstance(previous, dict) else []
+    run_id = os.getenv("GITHUB_RUN_ID", "").strip()
+    if run_id:
+        batches = [x for x in batches if str(x.get("runId", "")) != run_id]
+        repo = os.getenv("GITHUB_REPOSITORY", "")
+        batches.append({"runId": run_id, "runNumber": os.getenv("GITHUB_RUN_NUMBER", ""),
+            "workflow": os.getenv("GITHUB_WORKFLOW", "Bluesky Poster"), "repository": repo,
+            "sha": os.getenv("GITHUB_SHA", ""), "updatedAt": now_utc(),
+            "status": os.getenv("GITHUB_RUN_STATUS", "completed"),
+            "url": f"https://github.com/{repo}/actions/runs/{run_id}" if repo else ""})
+    batches.sort(key=lambda x: str(x.get("updatedAt", "")), reverse=True)
+
+    payload = {"schemaVersion": 3, "generatedAt": now_utc(),
         "source": "Mega JSON database + public Bluesky analytics",
-        "limitations": {
-            "saves": "Bluesky public author-feed metrics do not expose bookmark/save counts."
-        },
-        "accounts": sorted(latest_accounts.values(), key=lambda item: item["handle"].casefold()),
-        "credentialRows": credential_rows,
-        "accountHistory": history,
-        "posts": sorted(posts, key=lambda item: item["engagement"], reverse=True),
-        "postSnapshots": snapshots,
-        "batchHistory": make_batch_history(previous),
-    }
-    write_json_atomic(output_path, payload)
-    print(
-        f"Dashboard export complete: {output_path}; "
-        f"accounts={len(payload['accounts'])}; credentials={len(credential_rows)}; "
-        f"posts={len(posts)}; snapshots={len(snapshots)}; "
-        f"batch_history={len(payload['batchHistory'])}"
-    )
+        "limitations": {"saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."},
+        "accounts": sorted(latest_accounts.values(), key=lambda x: x["handle"].casefold()),
+        "credentialRows": credentials, "accountHistory": history, "posts": posts,
+        "postSnapshots": snapshot_rows, "batchHistory": batches[:200],
+        "deduplication": {"reportKey": "handle + report timestamp", "postKey": "post URI; latest snapshot retained"}}
+    write_atomic(out_path, payload)
+    print(f"Exported {out_path}: {len(payload['accounts'])} latest accounts, {len(history)} unique reports, {len(posts)} unique posts, {len(credentials)} credential rows")
 
-
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__": main()
