@@ -247,6 +247,8 @@ DEFAULT_SETTINGS = [
     ("PIN_PREVIEW_MODE", "og"),
     ("PIN_PREVIEW_ENABLED", "false"),
     ("PIN_PREVIEW_FOLDER", "recipe_images"),
+    # Initial OG attempt plus this many retries before using account Profiledata.
+    ("PIN_PREVIEW_OG_RETRIES", "2"),
 ]
 
 POSTED_STATUS_VALUE = "posted"
@@ -867,6 +869,7 @@ def load_account_config(force_refresh=False):
         "link_preview_wait_interval": max(1, _parse_int(setting("LINK_PREVIEW_WAIT_INTERVAL"), 10)),
         "link_preview_on_timeout": (setting("LINK_PREVIEW_ON_TIMEOUT") or "post_anyway").strip().lower(),
         "pin_preview_mode":        (setting("PIN_PREVIEW_MODE") or "og").strip().lower(),
+        "pin_preview_og_retries":   _parse_int(setting("PIN_PREVIEW_OG_RETRIES"), 2),
     }
 
     if not cfg["handle"]:
@@ -2499,7 +2502,7 @@ def _external_embed(url, preview, thumb, fallback_title=None):
     )
 
 
-def wait_for_og_preview(client, url, cfg):
+def wait_for_og_preview(client, url, cfg, max_checks=None):
     """OG mode: the link generates its own social card (og:title /
     og:description / og:image). Poll until BOTH a real title and a usable
     image are available, then return (preview, thumb_blob).
@@ -2530,6 +2533,9 @@ def wait_for_og_preview(client, url, cfg):
                   f"(title={'yes' if has_title else 'no'}, image={'yes' if thumb else 'no'}).")
         except Exception as exc:
             print(f"[og-preview] check {attempt} failed: {type(exc).__name__}: {exc}")
+        if max_checks is not None and attempt >= max_checks:
+            print(f"[og-preview] reached fallback limit ({max_checks} checks).")
+            break
         if time.time() + interval > deadline:
             break
         time.sleep(interval)
@@ -3113,6 +3119,137 @@ def release_profile_row(entry):
     except Exception as exc:
         print(f"Warning: could not release Profiledata row {entry['row']}: {exc}")
 
+def _personalize_profile_preview_text(value, handle, link_url):
+    """Resolve explicit profile-data placeholders without altering normal @mentions."""
+    text = str(value or "")
+    bare_handle = str(handle or "").strip().lstrip("@")
+    replacements = {
+        "{username}": bare_handle,
+        "{bsky_username}": bare_handle,
+        "{handle}": bare_handle,
+        "@username": "@" + bare_handle,
+        "@handle": "@" + bare_handle,
+        "{link}": str(link_url or ""),
+        "{url}": str(link_url or ""),
+    }
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+    return text.strip()
+
+
+def load_profile_preview_data(handle, cfg):
+    """Read the exact Profiledata row for this Bluesky handle.
+
+    Existing ASSIGNED_TO rows remain reusable; assignment means profile ownership,
+    not that the pinned preview has already been published.
+    """
+    tab = _resolve_tab_title(cfg.get("profiledata_sheet_name") or "Profiledata")
+    if not tab:
+        print(f"[pin-preview] Profiledata tab '{cfg.get('profiledata_sheet_name')}' not found.")
+        return None
+
+    ensure_extra_columns(tab, ["PIN_PREVIEW_STATUS", "PIN_PREVIEW_POST_URI"])
+    values = sheets_get(qrange(tab, "A:ZZ")).get("values", [])
+    header = hmap(values)
+    image_col = header.get("IMAGE_FILENAME") or header.get("IMAGE FILENAME")
+    bio_col = header.get("BIO") or header.get("CAPTION") or header.get("DESCRIPTION")
+    name_col = header.get("FULLNAME") or header.get("FULL_NAME") or header.get("FULL NAME")
+    handle_col = header.get("BSKY_HANDLE") or header.get("HANDLE")
+    assigned_col = header.get("ASSIGNED_TO")
+    preview_status_col = header.get("PIN_PREVIEW_STATUS")
+    preview_uri_col = header.get("PIN_PREVIEW_POST_URI")
+
+    if image_col is None:
+        print(f"[pin-preview] '{tab}' has no image_filename column.")
+        return None
+
+    wanted = _normalize_handle(handle)
+    exact_rows, assigned_rows = [], []
+    for row_num in range(2, len(values) + 1):
+        image_name = cell(values, row_num, image_col)
+        if not image_name:
+            continue
+        row_handle = _normalize_handle(cell(values, row_num, handle_col)) if handle_col else ""
+        assigned_to = _normalize_handle(cell(values, row_num, assigned_col)) if assigned_col else ""
+        if row_handle == wanted:
+            exact_rows.append(row_num)
+        elif assigned_to == wanted:
+            assigned_rows.append(row_num)
+
+    matches = exact_rows or assigned_rows
+    if not matches:
+        print(f"[pin-preview] no Profiledata row with image_filename matched {handle}.")
+        return None
+    if len(matches) > 1:
+        print(f"[pin-preview] multiple Profiledata rows match {handle}; using first exact match (row {matches[0]}).")
+
+    row_num = matches[0]
+    status_values = [
+        cell(values, row_num, preview_status_col),
+        cell(values, row_num, header.get("PREVIEW_STATUS")),
+        cell(values, row_num, header.get("POST_STATUS")),
+        cell(values, row_num, header.get("STATUS")),
+    ]
+    already_posted = any(
+        str(value).strip().lower() in {"posted", "published", "complete", "completed", "done", "success", "already posted"}
+        for value in status_values if value
+    )
+    return {
+        "tab": tab,
+        "row": row_num,
+        "image": cell(values, row_num, image_col),
+        "bio": cell(values, row_num, bio_col) if bio_col else "",
+        "name": cell(values, row_num, name_col) if name_col else "",
+        "already_posted": already_posted,
+        "status_col": preview_status_col,
+        "uri_col": preview_uri_col,
+    }
+
+
+def mark_profile_preview_state(entry, status, post_uri=""):
+    if not entry:
+        return
+    updates = [
+        {"range": qrange(entry["tab"], f"{col_letter(entry['status_col'])}{entry['row']}"),
+         "values": [[status]]}
+    ]
+    if post_uri:
+        updates.append({
+            "range": qrange(entry["tab"], f"{col_letter(entry['uri_col'])}{entry['row']}"),
+            "values": [[post_uri]],
+        })
+    sheets_batch_update_values(updates)
+
+
+def build_profiledata_preview_embed(client, handle, link_url, cfg, entry):
+    """Build an external card using this account's Profiledata image/name/bio."""
+    local = None
+    try:
+        local, actual_name, _claimed, remote = _download_mega_image(
+            cfg["profile_images_folder"], entry["image"], claim=False
+        )
+        if not local or not os.path.isfile(local) or os.path.getsize(local) == 0:
+            raise RuntimeError(
+                f"Profiledata image '{entry['image']}' was not found in Mega folder "
+                f"'{cfg['profile_images_folder']}' (searched all Mega remotes)."
+            )
+        data = _prep_image_bytes(local, cfg["max_thumb_bytes"])
+        if not data:
+            raise RuntimeError(f"Could not prepare Profiledata image '{entry['image']}'.")
+        thumb = client.upload_blob(data).blob
+        title = _personalize_profile_preview_text(entry["name"], handle, link_url) or handle.lstrip("@")
+        description = _personalize_profile_preview_text(entry["bio"], handle, link_url) or title
+        preview = {"final_url": link_url, "title": title[:300], "description": description[:1000]}
+        print(f"[pin-preview] custom card from Profiledata row {entry['row']}: "
+              f"image={actual_name!r}, remote={remote!r}, title={title!r}")
+        return _external_embed(link_url, preview, thumb)
+    finally:
+        if local:
+            try:
+                os.remove(local)
+            except OSError:
+                pass
+
 
 # ── Profile record writing ────────────────────────────────────────────────
 
@@ -3477,28 +3614,50 @@ def run_pin_preview(client, handle, cfg):
                            "run: pip install -U atproto")
 
     link_url = cfg["link_url"]
+    if not link_url:
+        print("[pin-preview] no account LINK_URL is configured; skipping.")
+        return
     mode = pick_preview_mode(cfg["pin_preview_mode"], cfg["link_preview_custom_pct"])
     print(f"[pin-preview] preview source: {mode}")
-    finish = rollback = None
+    profile_entry = None
     try:
         embed = None
         if mode == "custom":
-            got = None
-            try:
-                got = get_custom_thumb(client, cfg, cfg["pin_preview_folder"])
-            except Exception as exc:
-                print(f"[pin-preview] custom image failed ({exc}).")
-            if got:
-                thumb, finish, rollback = got
-                embed = _external_embed(link_url, _safe_link_meta(link_url, cfg["preview_timeout"]),
-                                        thumb, cfg["link_display_text"])
-            else:
-                print("[pin-preview] no custom image — using the link's Open Graph card.")
-                mode = "og"
+            profile_entry = load_profile_preview_data(handle, cfg)
+            if profile_entry and profile_entry["already_posted"]:
+                print(f"[pin-preview] Profiledata row {profile_entry['row']} is already marked posted; skipping duplicate preview.")
+                return
+            if not profile_entry:
+                raise LinkPreviewNotReady(
+                    f"No account-matched Profiledata image is available for {handle}."
+                )
+            embed = build_profiledata_preview_embed(client, handle, link_url, cfg, profile_entry)
+
         if mode == "og":
-            preview, thumb = wait_for_og_preview(client, link_url, cfg)
-            if preview:
+            # Initial OG lookup plus a small, configurable retry budget (default: 2 retries).
+            max_checks = max(1, cfg.get("pin_preview_og_retries", 2) + 1)
+            preview, thumb = wait_for_og_preview(client, link_url, cfg, max_checks=max_checks)
+            has_title = bool(preview and preview.get("title") and
+                             preview["title"].strip() != link_url.strip())
+            if has_title and thumb:
                 embed = _external_embed(link_url, preview, thumb)
+                print(f"[pin-preview] OG card is ready after up to {max_checks} checks.")
+            else:
+                print(f"[pin-preview] OG card incomplete after {max_checks} checks; "
+                      "falling back to this account's Profiledata image/name/bio.")
+                profile_entry = load_profile_preview_data(handle, cfg)
+                if not profile_entry:
+                    raise LinkPreviewNotReady(
+                        f"OG preview unavailable and no Profiledata row matched {handle}."
+                    )
+                if profile_entry["already_posted"]:
+                    print(f"[pin-preview] Profiledata row {profile_entry['row']} is already marked posted; "
+                          "not publishing a duplicate custom preview.")
+                    return
+                embed = build_profiledata_preview_embed(
+                    client, handle, link_url, cfg, profile_entry
+                )
+
         tags = get_account_hashtags() if cfg["hashtags_enabled_link"] else []
         tb = build_link_caption_text(resolve_body_caption(""), tags,
                                      fallback_url=(link_url if embed is None else None))
@@ -3506,14 +3665,20 @@ def run_pin_preview(client, handle, cfg):
     except LinkPreviewNotReady as exc:
         print(f"[pin-preview] {exc} Pinned post skipped for now; will retry next run.")
         return
-    except Exception:
-        if rollback:
-            rollback()
+    except Exception as exc:
+        if profile_entry and _is_ambiguous_publish_timeout(exc):
+            try:
+                mark_profile_preview_state(profile_entry, "UNCERTAIN")
+            except Exception as state_exc:
+                print(f"[pin-preview] WARNING: could not save UNCERTAIN state: {state_exc}")
         raise
 
     print(f"✓ Preview post published: {resp.uri}")
-    if finish:
-        finish()
+    if profile_entry:
+        try:
+            mark_profile_preview_state(profile_entry, "posted", resp.uri)
+        except Exception as exc:
+            print(f"WARNING: preview was published but Profiledata status could not be saved: {exc}")
     try:
         _write_creds_cell("PINNED_POST_URI", resp.uri)
     except Exception as exc:
