@@ -527,7 +527,12 @@ jobs:
           name: base-state
           path: base-state
 
-      - name: Prepare isolated runner state
+      - name: Prepare isolated runner state and reserve LinkPlan rows
+        env:
+          BATCH_INDEX: ${{ matrix.index }}
+          BATCH_COUNT: ${{ needs.prepare.outputs.total_batches }}
+          RUN_START_ROW: ${{ inputs.start_row }}
+          RUN_BATCH_SIZE: ${{ inputs.batch_size }}
         run: |
           set -euo pipefail
 
@@ -540,6 +545,100 @@ jobs:
           if [ -d base-state/sessions ]; then
             cp -a base-state/sessions/. sessions/
           fi
+
+          # Each runner gets a deterministic, non-overlapping allocation of
+          # available LinkPlan rows. Unallocated rows are marked reserved only
+          # in this runner's private snapshot and are not merged back.
+          python - <<'PY'
+          import json
+          import math
+          import os
+          from pathlib import Path
+
+          path = Path("database.json")
+          db = json.loads(path.read_text(encoding="utf-8"))
+          tables = db.get("tables", {})
+          batch_index = int(os.environ["BATCH_INDEX"]) - 1
+          batch_count = int(os.environ["BATCH_COUNT"])
+          start = int(os.environ["RUN_START_ROW"])
+          size = int(os.environ["RUN_BATCH_SIZE"])
+
+          def table_key(wanted):
+              return next((key for key in tables if key.strip().casefold() == wanted.casefold()), None)
+
+          credentials_key = table_key("Credentials")
+          if credentials_key is None:
+              raise SystemExit("Credentials table missing while reserving LinkPlan rows.")
+          credentials = tables[credentials_key]
+          credential_headers = [str(x).strip().upper() for x in credentials.get("headers", [])]
+          credential_rows = credentials.get("rows", [])
+
+          def value(row, name):
+              try:
+                  index = credential_headers.index(name)
+                  return row[index] if index < len(row) else ""
+              except ValueError:
+                  return ""
+
+          settings = {}
+          settings_key = table_key("Settings")
+          if settings_key:
+              st = tables[settings_key]
+              sh = [str(x).strip().upper() for x in st.get("headers", [])]
+              if "KEY" in sh and "VALUE" in sh:
+                  ki, vi = sh.index("KEY"), sh.index("VALUE")
+                  for row in st.get("rows", []):
+                      if len(row) > ki and row[ki]:
+                          settings[str(row[ki]).strip().upper()] = row[vi] if len(row) > vi else ""
+
+          end = min(len(credential_rows), start + batch_count * size - 1)
+          link_names = set()
+          for row_number in range(start, end + 1):
+              row = credential_rows[row_number - 1]
+              name = value(row, "LINK_PLAN_SHEET_NAME") or settings.get("LINK_PLAN_SHEET_NAME") or "LinkPlan"
+              if str(name).strip():
+                  link_names.add(str(name).strip())
+          if not link_names:
+              link_names.add("LinkPlan")
+
+          allocations = {}
+          for wanted in sorted(link_names):
+              key = table_key(wanted)
+              if key is None:
+                  continue
+              table = tables[key]
+              headers = table.setdefault("headers", [])
+              normalized = [str(x).strip().upper() for x in headers]
+              if "URL" not in normalized:
+                  continue
+              if "STATUS" not in normalized:
+                  headers.append("Status")
+                  normalized.append("STATUS")
+              url_index, status_index = normalized.index("URL"), normalized.index("STATUS")
+              available = []
+              for index, row in enumerate(table.setdefault("rows", [])):
+                  url = row[url_index] if url_index < len(row) else ""
+                  status = str(row[status_index] if status_index < len(row) else "").strip().casefold()
+                  if url and status != "posted" and not status.startswith("claimed_"):
+                      available.append(index + 2)  # spreadsheet row number
+              chunk = math.ceil(len(available) / batch_count) if available else 0
+              first = batch_index * chunk
+              allowed = set(available[first:first + chunk])
+              allocations[key] = sorted(allowed)
+              for index, row in enumerate(table["rows"]):
+                  sheet_row = index + 2
+                  if sheet_row in available and sheet_row not in allowed:
+                      while len(row) <= status_index:
+                          row.append("")
+                      row[status_index] = "CLAIMED_RESERVED"
+
+          path.write_text(json.dumps(db, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          Path("linkplan_allocations.json").write_text(
+              json.dumps(allocations, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+          print(f"Prepared LinkPlan allocations for batch {batch_index + 1}/{batch_count}: "
+                f"{sum(map(len, allocations.values()))} row(s).")
+          PY
 
       - name: Process this runner's assigned Credentials rows
         env:
@@ -678,6 +777,7 @@ jobs:
           path: |
             database.json
             batch.json
+            linkplan_allocations.json
             sessions/
           if-no-files-found: error
           retention-days: 2
@@ -736,6 +836,20 @@ jobs:
           print("Final upload encryption key validated.")
           PY
 
+      - name: Restore previous dashboard history from Mega
+        env:
+          REMOTE: ${{ inputs.state_remote_name }}
+          MEGA_FOLDER: ${{ inputs.mega_folder }}
+        run: |
+          set -euo pipefail
+          if rclone --config "$RUNNER_TEMP/rclone.conf" lsf "$REMOTE:$MEGA_FOLDER" | grep -Fxq "dashboard-data.json"; then
+            rclone --config "$RUNNER_TEMP/rclone.conf" \
+              copyto "$REMOTE:$MEGA_FOLDER/dashboard-data.json" dashboard-data.previous.json
+            echo "Previous dashboard history restored."
+          else
+            echo "No previous dashboard-data.json found; starting dashboard history with this run."
+          fi
+
       - name: Download common starting state
         uses: actions/download-artifact@v4
         with:
@@ -765,146 +879,36 @@ jobs:
 
       - name: Merge isolated runner databases and sessions
         if: ${{ needs.process.result == 'success' }}
+        env:
+          EXPECTED_BATCHES: ${{ needs.prepare.outputs.total_batches }}
         run: |
           set -euo pipefail
-
-          python - <<'PY'
-          import json
-          import shutil
-          from pathlib import Path
-
-          base_path = Path("database.json")
-          base = json.loads(base_path.read_text(encoding="utf-8"))
-
-          def credentials_table(db):
-              for name, table in db.get("tables", {}).items():
-                  if name.casefold() == "credentials":
-                      return name, table
-              raise SystemExit("Credentials table missing.")
-
-          base_name, base_table = credentials_table(base)
-          base_headers = list(base_table.get("headers", []))
-          base_rows = base_table.get("rows", [])
-
-          result_dirs = sorted(
-              p for p in Path("batch-results").iterdir()
-              if p.is_dir() and (p / "batch.json").is_file()
-          )
-
-          if not result_dirs:
-              raise SystemExit("No successful batch results were found.")
-
-          seen_rows = set()
-
-          for folder in result_dirs:
-              metadata = json.loads(
-                  (folder / "batch.json").read_text(encoding="utf-8")
-              )
-
-              first = int(metadata["start"])
-              last = int(metadata["end"])
-
-              if first < 1 or last > len(base_rows) or first > last:
-                  raise SystemExit(f"Invalid result range in {folder}")
-
-              overlap = seen_rows.intersection(range(first, last + 1))
-              if overlap:
-                  raise SystemExit(
-                      f"Overlapping batch results: {sorted(overlap)}"
-                  )
-
-              result_path = folder / "database.json"
-
-              if not result_path.is_file():
-                  raise SystemExit(f"Missing database.json in {folder}")
-
-              result_db = json.loads(
-                  result_path.read_text(encoding="utf-8")
-              )
-
-              _, result_table = credentials_table(result_db)
-              result_headers = list(result_table.get("headers", []))
-              result_rows = result_table.get("rows", [])
-
-              if len(result_rows) != len(base_rows):
-                  raise SystemExit(
-                      f"Credentials row count changed in {folder}; "
-                      "refusing unsafe merge."
-                  )
-
-              # Add any new columns without changing existing column order.
-              for header in result_headers:
-                  if header not in base_headers:
-                      base_headers.append(header)
-
-              # Merge only the rows assigned to this runner.
-              for row_number in range(first, last + 1):
-                  source_row = result_rows[row_number - 1]
-                  destination = base_rows[row_number - 1]
-
-                  while len(destination) < len(base_headers):
-                      destination.append("")
-
-                  for source_index, header in enumerate(result_headers):
-                      target_index = base_headers.index(header)
-
-                      value = (
-                          source_row[source_index]
-                          if source_index < len(source_row)
-                          else ""
-                      )
-
-                      while len(destination) <= target_index:
-                          destination.append("")
-
-                      destination[target_index] = value
-
-                  seen_rows.add(row_number)
-
-              # Merge session files produced by this runner.
-              source_sessions = folder / "sessions"
-
-              if source_sessions.is_dir():
-                  for source in source_sessions.rglob("*"):
-                      if not source.is_file():
-                          continue
-
-                      relative = source.relative_to(source_sessions)
-                      target = Path("sessions") / relative
-                      target.parent.mkdir(parents=True, exist_ok=True)
-                      shutil.copy2(source, target)
-
-              print(
-                  f"Merged batch {metadata['batch']}: "
-                  f"rows {first}-{last}; "
-                  f"successful={metadata['successful']}; "
-                  f"skipped={metadata['skipped']}"
-              )
-
-          base_table["headers"] = base_headers
-
-          for row in base_rows:
-              while len(row) < len(base_headers):
-                  row.append("")
-
-          base_path.write_text(
-              json.dumps(base, ensure_ascii=False, indent=2) + "\n",
-              encoding="utf-8"
-          )
-
-          print(f"Merged {len(result_dirs)} runner result(s).")
-          print(f"Total distinct Credentials rows merged: {len(seen_rows)}")
-          print("Database merge completed.")
-          PY
+          python workflow_db.py merge \
+            --base database.json \
+            --results-dir batch-results \
+            --expected-batches "$EXPECTED_BATCHES"
 
       - name: Export final dashboard data
         env:
           MEGA_DB_PATH: database.json
-          GITHUB_RUN_STATUS: ${{ job.status }}
+          PREVIOUS_DASHBOARD_JSON: dashboard-data.previous.json
+          DASHBOARD_OUTPUT: dashboard-data.json
+          GITHUB_RUN_STATUS: completed
         run: |
           set -euo pipefail
-
           python dashboard_export.py
+          test -s dashboard-data.json
+          test -s dashboard.html
+
+      - name: Publish dashboard files as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vercel-dashboard
+          path: |
+            dashboard.html
+            dashboard-data.json
+          if-no-files-found: error
+          retention-days: 2
 
       - name: Upload canonical database, poster, dashboard and sessions to Mega
         env:
@@ -952,3 +956,64 @@ jobs:
           fi
 
           echo "Final database, dashboard and sessions uploaded to Mega."
+
+
+  deploy-dashboard:
+    needs:
+      - validate
+      - finalize
+    if: >-
+      ${{
+        always() &&
+        (
+          (github.event_name == 'push' && needs.validate.result == 'success') ||
+          (github.event_name == 'workflow_dispatch' && needs.finalize.result == 'success')
+        )
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download freshly exported dashboard data
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: vercel-dashboard
+          path: vercel-dashboard
+
+      - name: Prepare static Vercel site
+        run: |
+          set -euo pipefail
+          test -n "$VERCEL_TOKEN" || { echo "::error::Missing VERCEL_TOKEN repository secret"; exit 1; }
+          test -n "$VERCEL_ORG_ID" || { echo "::error::Missing VERCEL_ORG_ID repository secret"; exit 1; }
+          test -n "$VERCEL_PROJECT_ID" || { echo "::error::Missing VERCEL_PROJECT_ID repository secret"; exit 1; }
+
+          if [ -d vercel-dashboard ]; then
+            cp vercel-dashboard/dashboard.html dashboard.html
+            cp vercel-dashboard/dashboard-data.json dashboard-data.json
+          fi
+
+          test -s dashboard.html || { echo "::error::dashboard.html is missing"; exit 1; }
+          if [ ! -s dashboard-data.json ]; then
+            printf '%s\n' '{"schemaVersion":2,"generatedAt":null,"accounts":[],"credentialRows":[],"accountHistory":[],"posts":[],"postSnapshots":[],"batchHistory":[]}' > dashboard-data.json
+            echo "No committed dashboard-data.json found; deploying an empty initial dashboard payload."
+          fi
+          cp dashboard.html index.html
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel production settings
+        run: vercel pull --yes --environment=production
+
+      - name: Build static dashboard
+        run: vercel build --prod
+
+      - name: Deploy dashboard to Vercel production
+        run: vercel deploy --prebuilt --prod
