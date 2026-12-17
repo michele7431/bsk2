@@ -632,11 +632,55 @@ jobs:
                           row.append("")
                       row[status_index] = "CLAIMED_RESERVED"
 
+          # PostPlan is global media inventory. Give each row to exactly one runner.
+          post_names = {str(settings.get("POST_PLAN_SHEET_NAME") or "PostPlan").strip()}
+          for candidate, candidate_table in tables.items():
+              candidate_headers = [str(x).strip().upper() for x in candidate_table.get("headers", [])]
+              if any(x in candidate_headers for x in ("FILE NAME", "FILENAME", "FILE")) and "CAPTION" in candidate_headers:
+                  post_names.add(candidate)
+
+          for wanted in sorted(x for x in post_names if x):
+              key = table_key(wanted)
+              if key is None:
+                  continue
+              table = tables[key]
+              headers = table.setdefault("headers", [])
+              normalized = [str(x).strip().upper() for x in headers]
+              file_index = next((normalized.index(x) for x in ("FILE NAME", "FILENAME", "FILE") if x in normalized), None)
+              if file_index is None or "CAPTION" not in normalized:
+                  continue
+              if "STATUS" not in normalized:
+                  headers.append("Status")
+                  normalized.append("STATUS")
+              status_index = normalized.index("STATUS")
+              available = []
+              seen_files = set()
+              for index, row in enumerate(table.setdefault("rows", [])):
+                  filename = str(row[file_index] if file_index < len(row) else "").strip()
+                  status = str(row[status_index] if status_index < len(row) else "").strip().casefold()
+                  if not filename or status == "posted" or status.startswith("claimed_") or status.startswith("uncertain"):
+                      continue
+                  folded = filename.casefold()
+                  if folded in seen_files:
+                      raise SystemExit(f"Duplicate filename in {key}: {filename!r}. Resolve duplicate PostPlan rows before publishing.")
+                  seen_files.add(folded)
+                  available.append(index + 2)
+              chunk = math.ceil(len(available) / batch_count) if available else 0
+              first = batch_index * chunk
+              allowed = set(available[first:first + chunk])
+              allocations[key] = sorted(allowed)
+              for index, row in enumerate(table["rows"]):
+                  sheet_row = index + 2
+                  if sheet_row in available and sheet_row not in allowed:
+                      while len(row) <= status_index:
+                          row.append("")
+                      row[status_index] = "CLAIMED_RESERVED"
+
           path.write_text(json.dumps(db, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           Path("linkplan_allocations.json").write_text(
               json.dumps(allocations, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
           )
-          print(f"Prepared LinkPlan allocations for batch {batch_index + 1}/{batch_count}: "
+          print(f"Prepared LinkPlan/PostPlan allocations for batch {batch_index + 1}/{batch_count}: "
                 f"{sum(map(len, allocations.values()))} row(s).")
           PY
 
@@ -769,8 +813,8 @@ jobs:
           print("=" * 60)
           PY
 
-      - name: Upload this runner's isolated results
-        if: ${{ success() }}
+      - name: Upload this runner's isolated results (including partial failures)
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: batch-${{ matrix.index }}
@@ -779,7 +823,7 @@ jobs:
             batch.json
             linkplan_allocations.json
             sessions/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 2
 
   finalize:
@@ -793,6 +837,7 @@ jobs:
         needs.prepare.result == 'success' &&
         (
           needs.process.result == 'success' ||
+          needs.process.result == 'failure' ||
           needs.process.result == 'skipped'
         )
       }}
@@ -869,16 +914,17 @@ jobs:
             cp -a base-state/sessions/. sessions/
           fi
 
-      - name: Download all successful batch results
-        if: ${{ needs.process.result == 'success' }}
+      - name: Download available batch results (successful and failed jobs)
+        if: ${{ needs.process.result != 'skipped' }}
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           pattern: batch-*
           path: batch-results
           merge-multiple: false
 
-      - name: Merge isolated runner databases and sessions
-        if: ${{ needs.process.result == 'success' }}
+      - name: Merge available runner databases and sessions
+        if: ${{ needs.process.result != 'skipped' }}
         env:
           EXPECTED_BATCHES: ${{ needs.prepare.outputs.total_batches }}
         run: |
