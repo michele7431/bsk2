@@ -137,9 +137,13 @@ def merge(base_path, results_dir, expected):
     if not isinstance(base.get("tables"), dict):
         raise SystemExit("Base database is not normalized.")
     files = sorted(Path(results_dir).glob("batch-*/database.json"))
-    if len(files) != expected:
-        raise SystemExit(f"Expected {expected} batch result databases, found {len(files)}. "
-                         "Canonical Mega database was not changed.")
+    if expected is not None and len(files) > expected:
+        raise SystemExit(f"Found {len(files)} batch result databases, more than expected {expected}.")
+    if not files:
+        print("No batch result databases were uploaded; canonical database remains unchanged.")
+        return
+    if expected is not None and len(files) < expected:
+        print(f"WARNING: only {len(files)}/{expected} batch results are available; merging the available results only.")
     merged = copy.deepcopy(base)
     conflicts = []
     for file in files:
@@ -193,7 +197,7 @@ def main():
     m = sub.add_parser("merge")
     m.add_argument("--base", default="database.json")
     m.add_argument("--results-dir", default="batch-results")
-    m.add_argument("--expected-batches", type=int, required=True)
+    m.add_argument("--expected-batches", type=int, default=None)
     args = parser.parse_args()
     if args.command == "normalize":
         normalize(args.database)
