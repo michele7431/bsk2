@@ -766,6 +766,7 @@ jobs:
           attempted = 0
           successful = 0
           skipped = 0
+          failed_rows = []
 
           print("=" * 60)
           print(f"RUNNER JOB {batch_no}")
@@ -814,9 +815,15 @@ jobs:
               attempted += 1
 
               if result.returncode != 0:
-                  raise SystemExit(
-                      f"Row {rowno} failed with exit code {result.returncode}"
+                  # One account can fail because Bluesky timed out after a
+                  # possibly accepted publish. Keep its UNCERTAIN state, but
+                  # continue the remaining independent accounts in this batch.
+                  failed_rows.append((rowno, result.returncode))
+                  print(
+                      f"WARNING: row {rowno} failed with exit code "
+                      f"{result.returncode}; continuing to the next account."
                   )
+                  continue
 
               successful += 1
 
@@ -827,17 +834,32 @@ jobs:
                   "end": last,
                   "attempted": attempted,
                   "successful": successful,
-                  "skipped": skipped
+                  "skipped": skipped,
+                  "failed": [
+                      {"row": rowno, "exit_code": code}
+                      for rowno, code in failed_rows
+                  ]
               }, indent=2) + "\n",
               encoding="utf-8"
           )
 
           print("=" * 60)
-          print(f"JOB {batch_no} COMPLETED")
+          print(f"JOB {batch_no} FINISHED")
           print(f"Attempted: {attempted}")
           print(f"Successful: {successful}")
           print(f"Skipped: {skipped}")
+          print(f"Failed: {len(failed_rows)}")
           print("=" * 60)
+
+          if failed_rows:
+              details = ", ".join(
+                  f"row {rowno} (exit {code})"
+                  for rowno, code in failed_rows
+              )
+              raise SystemExit(
+                  f"{len(failed_rows)} account(s) failed after all batch "
+                  f"rows were processed: {details}"
+              )
           PY
 
       - name: Upload this runner's isolated results (including partial failures)
