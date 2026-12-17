@@ -3151,7 +3151,8 @@ def load_profile_preview_data(handle, cfg):
     values = sheets_get(qrange(tab, "A:ZZ")).get("values", [])
     header = hmap(values)
     image_col = header.get("IMAGE_FILENAME") or header.get("IMAGE FILENAME")
-    bio_col = header.get("BIO") or header.get("CAPTION") or header.get("DESCRIPTION")
+    # Profiledata caption is the preview card description; prefer it over BIO.
+    bio_col = header.get("CAPTION") or header.get("BIO") or header.get("DESCRIPTION")
     name_col = header.get("FULLNAME") or header.get("FULL_NAME") or header.get("FULL NAME")
     handle_col = header.get("BSKY_HANDLE") or header.get("HANDLE")
     assigned_col = header.get("ASSIGNED_TO")
@@ -3622,11 +3623,11 @@ def run_profile_setup(client, handle, cfg):
 
 def run_pin_preview(client, handle, cfg):
     if (cfg.get("pinned_post_uri") or "").strip():
-        return
+        return False  # Already pinned on an earlier cycle; normal posting may proceed.
     profile = client.get_profile(actor=handle)
     if getattr(profile, "pinned_post", None):
         print("Pinned preview: account already has a pinned post — skipping.")
-        return
+        return False  # Existing pin; this is not a new preview attempt.
     if not _profile_supports("pinned_post"):
         raise RuntimeError("Installed atproto SDK has no pinned_post support — "
                            "run: pip install -U atproto")
@@ -3634,7 +3635,7 @@ def run_pin_preview(client, handle, cfg):
     link_url = cfg["link_url"]
     if not link_url:
         print("[pin-preview] no account LINK_URL is configured; skipping.")
-        return
+        return False
     mode = pick_preview_mode(cfg["pin_preview_mode"], cfg["link_preview_custom_pct"])
     print(f"[pin-preview] preview source: {mode}")
     profile_entry = None
@@ -3645,7 +3646,7 @@ def run_pin_preview(client, handle, cfg):
             if profile_entry and (profile_entry["already_posted"] or profile_entry["blocked"]):
                 print(f"[pin-preview] Profiledata row {profile_entry['row']} is already "
                       f"{profile_entry['status'] or 'posted/claimed'}; skipping duplicate preview.")
-                return
+                return True
             if not profile_entry:
                 raise LinkPreviewNotReady(
                     f"No account-matched Profiledata image is available for {handle}."
@@ -3673,7 +3674,7 @@ def run_pin_preview(client, handle, cfg):
                     print(f"[pin-preview] Profiledata row {profile_entry['row']} is already "
                           f"{profile_entry['status'] or 'posted/claimed'}; "
                           "not publishing a duplicate custom preview.")
-                    return
+                    return True
                 embed = build_profiledata_preview_embed(
                     client, handle, link_url, cfg, profile_entry
                 )
@@ -3684,7 +3685,7 @@ def run_pin_preview(client, handle, cfg):
         resp = client.send_post(text=tb, embed=embed)
     except LinkPreviewNotReady as exc:
         print(f"[pin-preview] {exc} Pinned post skipped for now; will retry next run.")
-        return
+        return True  # Reserve this cycle for the preview; do not send media too.
     except Exception as exc:
         if profile_entry and _is_ambiguous_publish_timeout(exc):
             try:
@@ -3705,14 +3706,19 @@ def run_pin_preview(client, handle, cfg):
         print(f"Warning: could not save PINNED_POST_URI: {exc}")
 
     ref = models.ComAtprotoRepoStrongRef.Main(uri=resp.uri, cid=resp.cid)
+    pinned = False
     for attempt in range(1, 4):
         try:
             _apply_profile_updates(client, {"pinned_post": ref})
             print("✓ Preview post pinned to profile.")
+            pinned = True
             break
         except Exception as exc:
             print(f"  pin attempt {attempt}/3 failed: {exc}")
             time.sleep(2 * attempt)
+    if not pinned:
+        print("[pin-preview] Preview was published but pinning failed; stopping this cycle to avoid a second post.")
+    return True  # Publishing the preview consumes this cycle.
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3903,11 +3909,17 @@ def run_once():
     # ── Preview-image post, published first and pinned ──
     if cfg.get("pin_preview_enabled"):
         try:
-            run_pin_preview(client, handle, cfg)
+            preview_cycle = run_pin_preview(client, handle, cfg)
             cfg = _cfg()
+            if preview_cycle:
+                print("[pin-preview] Preview attempt handled; skipping all regular posts in this cycle. Regular posting can begin on the next run after the preview is pinned.")
+                return
         except Exception as exc:
             print(f"Warning: pinned preview post failed: {type(exc).__name__}: {exc}")
             traceback.print_exc()
+            # Do not send a second post after any failed/ambiguous preview attempt.
+            print("[pin-preview] Stopping this cycle after preview error; no regular post will be sent.")
+            return
 
     if cfg["enable_report"]:
         run_report(client, handle, cfg)
