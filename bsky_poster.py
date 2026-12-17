@@ -3124,14 +3124,14 @@ def _personalize_profile_preview_text(value, handle, link_url):
     text = str(value or "")
     bare_handle = str(handle or "").strip().lstrip("@")
     text = re.sub(
-        r"(?i)\\{(?:username|bsky_username|bsky_handle|handle)\\}",
+        r"(?i)\{(?:username|bsky_username|bsky_handle|handle)\}",
         bare_handle, text,
     )
     text = re.sub(
-        r"(?i)@(?:username|bsky_username|bsky_handle|handle)\\b",
+        r"(?i)@(?:username|bsky_username|bsky_handle|handle)\b",
         "@" + bare_handle, text,
     )
-    text = re.sub(r"(?i)\\{(?:link|url)\\}", str(link_url or ""), text)
+    text = re.sub(r"(?i)\{(?:link|url)\}", str(link_url or ""), text)
     return text.strip()
 
 
