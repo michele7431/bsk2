@@ -18,8 +18,12 @@ on:
         description: "Last Credentials data row (inclusive)"
         required: true
         default: "200"
-      mega_remote_name:
-        description: "Exact rclone remote section name"
+      state_remote_name:
+        description: "Mega remote used only for database, backups, dashboard and sessions"
+        required: true
+        default: "mega1"
+      media_remote_base:
+        description: "Auto-discover media remotes named mega1, mega2, ... (case-insensitive)"
         required: true
         default: "mega"
       mega_folder:
@@ -100,10 +104,24 @@ jobs:
           printf '%s\\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
           chmod 600 "$RUNNER_TEMP/rclone.conf"
           rclone --config "$RUNNER_TEMP/rclone.conf" listremotes
-          rclone --config "$RUNNER_TEMP/rclone.conf" listremotes | grep -Fxq "${{ inputs.mega_remote_name }}:"
+          python - <<'PY'
+          import os, re, subprocess
+          cfg = os.path.join(os.environ["RUNNER_TEMP"], "rclone.conf")
+          remotes = [x.rstrip(":") for x in subprocess.check_output(["rclone", "--config", cfg, "listremotes"], text=True).splitlines() if x.strip()]
+          state = "${{ inputs.state_remote_name }}".strip()
+          base = "${{ inputs.media_remote_base }}".strip()
+          if state not in remotes:
+              raise SystemExit(f"State remote '{state}' is missing from RCLONE_CONF.")
+          pattern = re.compile(r"^" + re.escape(base) + r"\d+$", re.I)
+          media = sorted((x for x in remotes if pattern.match(x)), key=lambda x: int(re.search(r"(\d+)$", x).group(1)))
+          if not media:
+              raise SystemExit(f"No media remotes matching {base}1, {base}2, ... were found in RCLONE_CONF.")
+          print("State remote:", state)
+          print("Discovered media remotes in posting order:", ", ".join(media))
+          PY
       - name: Restore canonical database from Mega (fail closed)
         env:
-          REMOTE: ${{ inputs.mega_remote_name }}
+          REMOTE: ${{ inputs.state_remote_name }}
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
@@ -147,8 +165,8 @@ jobs:
           MEGA_DB_PATH: database.json
           MEGA_SESSION_DIR: sessions
           RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
-          RCLONE_REMOTE_NAME: ${{ inputs.mega_remote_name }}
-          RCLONE_REMOTE_NAMES: ${{ inputs.mega_remote_name }}
+          RCLONE_REMOTE_NAME: ${{ inputs.media_remote_base }}
+          # RCLONE_REMOTE_NAMES is intentionally unset so all numbered remotes are auto-discovered.
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
