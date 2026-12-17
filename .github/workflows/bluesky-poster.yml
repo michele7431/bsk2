@@ -147,7 +147,7 @@ jobs:
           PY
       - name: Create timestamped pre-run backup on Mega
         env:
-          REMOTE: ${{ inputs.mega_remote_name }}
+          REMOTE: ${{ inputs.state_remote_name }}
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
@@ -188,7 +188,7 @@ jobs:
       - name: Upload canonical database, poster, dashboard and sessions to Mega
         if: always()
         env:
-          REMOTE: ${{ inputs.mega_remote_name }}
+          REMOTE: ${{ inputs.state_remote_name }}
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
