@@ -127,6 +127,15 @@ jobs:
               raise SystemExit("Restored database has no Credentials rows; refusing to proceed.")
           print(f"Restored Credentials={len(c['rows'])}; tables={len(t)}")
           PY
+      - name: Create timestamped pre-run backup on Mega
+        env:
+          REMOTE: ${{ inputs.mega_remote_name }}
+          MEGA_FOLDER: ${{ inputs.mega_folder }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          rclone --config "$RUNNER_TEMP/rclone.conf" mkdir "$REMOTE:$MEGA_FOLDER/backups"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto database.json "$REMOTE:$MEGA_FOLDER/backups/database-$stamp.json"
       - name: Generate Mega-backed poster
         run: python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
       - name: Run selected account rows sequentially
