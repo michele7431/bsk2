@@ -1,8 +1,10 @@
+
 name: Bluesky Poster (Mega JSON)
 
 on:
   push:
     branches: [main]
+
   workflow_dispatch:
     inputs:
       migration_only:
@@ -10,32 +12,50 @@ on:
         required: true
         type: boolean
         default: true
+
       start_row:
-        description: "First Credentials data row (excluding header); process at most 10 rows per run"
+        description: "First Credentials data row to process"
         required: true
-        default: "1"
-      end_row:
-        description: "Last Credentials data row (inclusive); must be no more than 10 rows after start_row"
+        type: number
+        default: 11
+
+      batch_count:
+        description: "Number of sequential batches to process"
         required: true
-        default: "10"
+        type: number
+        default: 19
+
+      batch_size:
+        description: "Accounts per batch (maximum 10)"
+        required: true
+        type: number
+        default: 10
+
       account_action:
         description: "Optional: pause or re-enable selected account rows"
         required: true
         type: choice
-        options: [none, disable, enable]
+        options:
+          - none
+          - disable
+          - enable
         default: none
+
       account_rows:
         description: "Credentials data row numbers, comma-separated (example: 3,8,14)"
         required: false
         default: ""
+
       state_remote_name:
-        description: "Mega remote used only for database, backups, dashboard and sessions"
+        description: "Mega remote used for database, backups, dashboard and sessions"
         required: true
         default: "mega1"
+
       media_remote_base:
         description: "Auto-discover media remotes named mega1, mega2, ... (case-insensitive)"
         required: true
         default: "mega"
+
       mega_folder:
         description: "Folder on Mega containing the database and sessions"
         required: true
@@ -49,36 +69,73 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+
   validate:
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
+
       - name: Compile and run offline regression tests
         run: |
           set -euo pipefail
+
           python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
-          python -m py_compile bsky_poster.py bsky_poster_mega.py mega_storage.py poster_migrate.py dashboard_export.py workflow_db.py prepare_parallel_batches.py prepare_parallel_proxies.py test_workflow_db.py
-          ! grep -Eq 'google\\.oauth2|googleapiclient' bsky_poster_mega.py
+
+          python -m py_compile \
+            bsky_poster.py \
+            bsky_poster_mega.py \
+            mega_storage.py \
+            poster_migrate.py \
+            dashboard_export.py \
+            workflow_db.py \
+            prepare_parallel_batches.py \
+            prepare_parallel_proxies.py \
+            test_workflow_db.py
+
+          ! grep -Eq 'google\.oauth2|googleapiclient' bsky_poster_mega.py
+
           python test_workflow_db.py
+
           python - <<'PY'
-          import json, tempfile
+          import json
+          import tempfile
           from pathlib import Path
           from cryptography.fernet import Fernet
+
           key = Fernet.generate_key()
           token = Fernet(key).encrypt(b"session-check")
+
           assert Fernet(key).decrypt(token) == b"session-check"
-          sample = {"schemaVersion": 1, "tables": {"Credentials": {"headers": ["BSKY_HANDLE"], "rows": [["test.bsky.social"]]}}}
+
+          sample = {
+              "schemaVersion": 1,
+              "tables": {
+                  "Credentials": {
+                      "headers": ["BSKY_HANDLE"],
+                      "rows": [["test.bsky.social"]]
+                  }
+              }
+          }
+
           with tempfile.TemporaryDirectory() as d:
               p = Path(d) / "db.json"
               p.write_text(json.dumps(sample), encoding="utf-8")
-              assert json.loads(p.read_text())["tables"]["Credentials"]["rows"][0][0] == "test.bsky.social"
+
+              assert (
+                  json.loads(p.read_text())["tables"]["Credentials"]["rows"][0][0]
+                  == "test.bsky.social"
+              )
+
           print("Encryption and JSON round-trip checks passed.")
           PY
 
@@ -86,113 +143,246 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
+
       - name: Install rclone
         run: |
+          set -euo pipefail
           curl -fsSL https://rclone.org/install.sh | sudo bash
           rclone version
+
       - name: Configure Mega and verify secrets
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
           SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+          STATE_REMOTE: ${{ inputs.state_remote_name }}
+          MEDIA_REMOTE_BASE: ${{ inputs.media_remote_base }}
         run: |
           set -euo pipefail
-          test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF repository secret"; exit 1; }
-          test -n "$SESSION_ENCRYPTION_KEY" || { echo "::error::Missing SESSION_ENCRYPTION_KEY repository secret"; exit 1; }
+
+          test -n "$RCLONE_CONF" || {
+            echo "::error::Missing RCLONE_CONF repository secret"
+            exit 1
+          }
+
+          test -n "$SESSION_ENCRYPTION_KEY" || {
+            echo "::error::Missing SESSION_ENCRYPTION_KEY repository secret"
+            exit 1
+          }
+
           python - <<'PY'
           import os
           from cryptography.fernet import Fernet
+
           Fernet(os.environ["SESSION_ENCRYPTION_KEY"].encode())
           print("Fernet key is valid.")
           PY
-          printf '%s\\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+
+          printf '%s\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
           chmod 600 "$RUNNER_TEMP/rclone.conf"
+
           rclone --config "$RUNNER_TEMP/rclone.conf" listremotes
+
           python - <<'PY'
-          import os, re, subprocess
+          import os
+          import re
+          import subprocess
+
           cfg = os.path.join(os.environ["RUNNER_TEMP"], "rclone.conf")
-          remotes = [x.rstrip(":") for x in subprocess.check_output(["rclone", "--config", cfg, "listremotes"], text=True).splitlines() if x.strip()]
-          state = "${{ inputs.state_remote_name }}".strip()
-          base = "${{ inputs.media_remote_base }}".strip()
+
+          remotes = [
+              x.rstrip(":")
+              for x in subprocess.check_output(
+                  ["rclone", "--config", cfg, "listremotes"],
+                  text=True
+              ).splitlines()
+              if x.strip()
+          ]
+
+          state = os.environ["STATE_REMOTE"].strip()
+          base = os.environ["MEDIA_REMOTE_BASE"].strip()
+
+          if not state or not base:
+              raise SystemExit("Remote names cannot be empty.")
+
           if state not in remotes:
-              raise SystemExit(f"State remote '{state}' is missing from RCLONE_CONF.")
-          pattern = re.compile(r"^" + re.escape(base) + r"\d+$", re.I)
-          media = sorted((x for x in remotes if pattern.match(x)), key=lambda x: int(re.search(r"(\d+)$", x).group(1)))
+              raise SystemExit(
+                  f"State remote '{state}' is missing from RCLONE_CONF."
+              )
+
+          pattern = re.compile(
+              r"^" + re.escape(base) + r"\d+$",
+              re.I
+          )
+
+          media = sorted(
+              (x for x in remotes if pattern.match(x)),
+              key=lambda x: int(re.search(r"(\d+)$", x).group(1))
+          )
+
           if not media:
-              raise SystemExit(f"No media remotes matching {base}1, {base}2, ... were found in RCLONE_CONF.")
+              raise SystemExit(
+                  f"No media remotes matching {base}1, {base}2, ... "
+                  "were found in RCLONE_CONF."
+              )
+
           print("State remote:", state)
           print("Discovered media remotes in posting order:", ", ".join(media))
           PY
+
       - name: Restore canonical database from Mega (fail closed)
         env:
           REMOTE: ${{ inputs.state_remote_name }}
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
-          rclone --config "$RUNNER_TEMP/rclone.conf" lsf "$REMOTE:$MEGA_FOLDER" > "$RUNNER_TEMP/mega-root-list.txt"
+
+          rclone --config "$RUNNER_TEMP/rclone.conf" \
+            lsf "$REMOTE:$MEGA_FOLDER" \
+            > "$RUNNER_TEMP/mega-root-list.txt"
+
           grep -Fxq "database.json" "$RUNNER_TEMP/mega-root-list.txt" || {
             echo "::error::No database.json found at $REMOTE:$MEGA_FOLDER; refusing to start from an empty/starter database."
             exit 1
           }
-          rclone --config "$RUNNER_TEMP/rclone.conf" copyto "$REMOTE:$MEGA_FOLDER/database.json" database.json
+
+          rclone --config "$RUNNER_TEMP/rclone.conf" \
+            copyto "$REMOTE:$MEGA_FOLDER/database.json" database.json
+
           mkdir -p sessions
+
           if grep -Eq '^sessions/$' "$RUNNER_TEMP/mega-root-list.txt"; then
-            rclone --config "$RUNNER_TEMP/rclone.conf" copy "$REMOTE:$MEGA_FOLDER/sessions" sessions
+            rclone --config "$RUNNER_TEMP/rclone.conf" \
+              copy "$REMOTE:$MEGA_FOLDER/sessions" sessions
           fi
+
           python workflow_db.py normalize database.json
+
           python - <<'PY'
           import json
-          d=json.load(open("database.json",encoding="utf-8"))
-          t=d.get("tables",{})
-          c=next((v for k,v in t.items() if k.casefold()=="credentials"),None)
-          if not c or not c.get("headers") or not c.get("rows"):
-              raise SystemExit("Restored database has no Credentials rows; refusing to proceed.")
-          print(f"Restored Credentials={len(c['rows'])}; tables={len(t)}")
+
+          with open("database.json", encoding="utf-8") as f:
+              d = json.load(f)
+
+          tables = d.get("tables", {})
+
+          credentials = next(
+              (
+                  v for k, v in tables.items()
+                  if k.casefold() == "credentials"
+              ),
+              None
+          )
+
+          if not credentials or not credentials.get("headers") or not credentials.get("rows"):
+              raise SystemExit(
+                  "Restored database has no Credentials rows; refusing to proceed."
+              )
+
+          print(
+              f"Restored Credentials={len(credentials['rows'])}; "
+              f"tables={len(tables)}"
+          )
           PY
+
       - name: Apply account pause or re-enable changes
         env:
           ACCOUNT_ACTION: ${{ inputs.account_action }}
           ACCOUNT_ROWS: ${{ inputs.account_rows }}
         run: |
+          set -euo pipefail
+
           python - <<'PY'
-          import json, os
+          import json
+          import os
           from pathlib import Path
-          p=Path("database.json")
-          db=json.loads(p.read_text(encoding="utf-8"))
-          key=next(k for k in db["tables"] if k.casefold()=="credentials")
-          t=db["tables"][key]
-          headers=t.get("headers",[])
-          rows=t.get("rows",[])
-          idx={str(h).strip().casefold():i for i,h in enumerate(headers)}
-          action=os.getenv("ACCOUNT_ACTION","none")
-          numbers=[int(x.strip()) for x in os.getenv("ACCOUNT_ROWS","").split(",") if x.strip()]
-          if action not in ("none","disable","enable"):
+
+          p = Path("database.json")
+          db = json.loads(p.read_text(encoding="utf-8"))
+
+          key = next(
+              k for k in db["tables"]
+              if k.casefold() == "credentials"
+          )
+
+          t = db["tables"][key]
+          headers = t.get("headers", [])
+          rows = t.get("rows", [])
+
+          idx = {
+              str(h).strip().casefold(): i
+              for i, h in enumerate(headers)
+          }
+
+          action = os.getenv("ACCOUNT_ACTION", "none")
+
+          numbers = [
+              int(x.strip())
+              for x in os.getenv("ACCOUNT_ROWS", "").split(",")
+              if x.strip()
+          ]
+
+          if action not in ("none", "disable", "enable"):
               raise SystemExit("Invalid account_action")
-          if action!="none":
+
+          if action != "none":
               if not numbers:
-                  raise SystemExit("Enter account_rows, e.g. 3,8,14")
-              status_i=idx.get("account_status")
+                  raise SystemExit(
+                      "Enter account_rows, e.g. 3,8,14"
+                  )
+
+              if len(numbers) != len(set(numbers)):
+                  raise SystemExit("Duplicate account row numbers.")
+
+              status_i = idx.get("account_status")
+
               if status_i is None:
                   headers.append("ACCOUNT_STATUS")
-                  status_i=len(headers)-1
+                  status_i = len(headers) - 1
+
               for n in numbers:
-                  if n<1 or n>len(rows):
-                      raise SystemExit(f"Credentials data row {n} is out of range")
-                  while len(rows[n-1])<len(headers):
-                      rows[n-1].append("")
-                  old=str(rows[n-1][status_i] or "").strip().lower()
-                  if action=="disable":
-                      rows[n-1][status_i]="Disabled by user"
-                  elif old in ("disabled by user","paused by user","disabled","paused",""):
-                      rows[n-1][status_i]="Active"
-              p.write_text(json.dumps(db,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-              print(f"{action} applied to Credentials rows {numbers}; rows were not deleted.")
+                  if n < 1 or n > len(rows):
+                      raise SystemExit(
+                          f"Credentials data row {n} is out of range"
+                      )
+
+                  while len(rows[n - 1]) < len(headers):
+                      rows[n - 1].append("")
+
+                  old = str(
+                      rows[n - 1][status_i] or ""
+                  ).strip().lower()
+
+                  if action == "disable":
+                      rows[n - 1][status_i] = "Disabled by user"
+
+                  elif old in (
+                      "disabled by user",
+                      "paused by user",
+                      "disabled",
+                      "paused",
+                      ""
+                  ):
+                      rows[n - 1][status_i] = "Active"
+
+              p.write_text(
+                  json.dumps(db, ensure_ascii=False, indent=2) + "\n",
+                  encoding="utf-8"
+              )
+
+              print(
+                  f"{action} applied to Credentials rows {numbers}; "
+                  "rows were not deleted."
+              )
           else:
               print("No account changes requested.")
           PY
@@ -203,64 +393,331 @@ jobs:
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
+
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-          rclone --config "$RUNNER_TEMP/rclone.conf" mkdir "$REMOTE:$MEGA_FOLDER/backups"
-          rclone --config "$RUNNER_TEMP/rclone.conf" copyto database.json "$REMOTE:$MEGA_FOLDER/backups/database-$stamp.json"
+
+          rclone --config "$RUNNER_TEMP/rclone.conf" \
+            mkdir "$REMOTE:$MEGA_FOLDER/backups"
+
+          rclone --config "$RUNNER_TEMP/rclone.conf" \
+            copyto database.json \
+            "$REMOTE:$MEGA_FOLDER/backups/database-$stamp.json"
+
+          echo "Pre-run database backup completed: database-$stamp.json"
+
       - name: Generate Mega-backed poster
-        run: python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
-      - name: Run selected account rows sequentially
+        run: |
+          set -euo pipefail
+          python poster_migrate.py \
+            --source bsky_poster.py \
+            --output bsky_poster_mega.py
+
+      - name: Validate batch settings
         if: ${{ inputs.migration_only == false }}
         env:
           START_ROW: ${{ inputs.start_row }}
-          END_ROW: ${{ inputs.end_row }}
+          BATCH_COUNT: ${{ inputs.batch_count }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
+          import os
+          import json
+          from pathlib import Path
+
+          def positive_int(name):
+              value = os.environ.get(name, "").strip()
+
+              try:
+                  number = int(value)
+              except ValueError:
+                  raise SystemExit(
+                      f"Invalid {name}: must be a positive integer."
+                  )
+
+              if number < 1:
+                  raise SystemExit(
+                      f"Invalid {name}: must be at least 1."
+                  )
+
+              return number
+
+          start = positive_int("START_ROW")
+          batch_count = positive_int("BATCH_COUNT")
+          batch_size = positive_int("BATCH_SIZE")
+
+          if batch_size > 10:
+              raise SystemExit(
+                  "Maximum batch_size is 10."
+              )
+
+          db = json.loads(
+              Path("database.json").read_text(encoding="utf-8")
+          )
+
+          table = next(
+              (
+                  v for k, v in db["tables"].items()
+                  if k.casefold() == "credentials"
+              ),
+              None
+          )
+
+          if table is None:
+              raise SystemExit("Credentials table not found.")
+
+          total = len(table.get("rows", []))
+
+          if not total:
+              raise SystemExit("Credentials table has no rows.")
+
+          if start > total:
+              raise SystemExit(
+                  f"start_row {start} exceeds available rows {total}."
+              )
+
+          requested_end = start + batch_count * batch_size - 1
+          final_row = min(requested_end, total)
+
+          actual_batches = (
+              (final_row - start) // batch_size
+              + 1
+          )
+
+          print("Batch settings validated.")
+          print(f"Available Credentials rows: {total}")
+          print(f"Start row: {start}")
+          print(f"End row: {final_row}")
+          print(f"Batch size: {batch_size}")
+          print(f"Requested batches: {batch_count}")
+          print(f"Actual batches: {actual_batches}")
+          PY
+
+      - name: Run selected account rows in sequential batches
+        if: ${{ inputs.migration_only == false }}
+        env:
+          START_ROW: ${{ inputs.start_row }}
+          BATCH_COUNT: ${{ inputs.batch_count }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
           SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
           MEGA_DB_PATH: database.json
           MEGA_SESSION_DIR: sessions
           RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
           RCLONE_REMOTE_NAME: ${{ inputs.media_remote_base }}
-          # RCLONE_REMOTE_NAMES is intentionally unset so all numbered remotes are auto-discovered.
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
-          [[ "$START_ROW" =~ ^[1-9][0-9]*$ && "$END_ROW" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Rows must be positive integers"; exit 1; }
-          (( END_ROW >= START_ROW )) || { echo "::error::end_row must be >= start_row"; exit 1; }
-          (( END_ROW - START_ROW < 10 )) || { echo "::error::Maximum 10 Credentials rows per workflow run. Choose a smaller range."; exit 1; }
+
           python - <<'PY'
-          import json, os, subprocess
+          import json
+          import os
+          import subprocess
           from pathlib import Path
-          db=json.loads(Path("database.json").read_text(encoding="utf-8"))
-          table=next(v for k,v in db["tables"].items() if k.casefold()=="credentials")
-          headers=table.get("headers",[])
-          rows=table.get("rows",[])
-          idx={str(h).strip().casefold():i for i,h in enumerate(headers)}
-          status_i=idx.get("account_status")
-          handle_i=idx.get("bsky_handle")
-          start=int(os.environ["START_ROW"])
-          end=min(int(os.environ["END_ROW"]),len(rows))
-          print(f"SAFE BATCH: Credentials rows {start}-{end} of {len(rows)}; max 10 rows in this run.")
-          for rowno in range(start,end+1):
-              row=rows[rowno-1]
-              handle=str(row[handle_i] if handle_i is not None and handle_i<len(row) else "").strip()
-              status=str(row[status_i] if status_i is not None and status_i<len(row) else "").strip().lower()
-              if not handle or any(x in status for x in ("banned","suspended","taken down","auth failed","disabled","paused")):
-                  print(f"SKIP row {rowno}: {'missing handle' if not handle else status}")
-                  continue
-              print(f"Processing Credentials data row {rowno} (@{handle})")
-              env=os.environ.copy()
-              env["ACCOUNT_ROW"]=str(rowno)
-              result=subprocess.run(["python","-u","bsky_poster_mega.py","--once"],env=env)
-              if result.returncode:
-                  raise SystemExit(f"Row {rowno} failed with exit code {result.returncode}; rerun this small range after fixing the error.")
+
+          def positive_int(name):
+              value = os.environ.get(name, "").strip()
+
+              try:
+                  number = int(value)
+              except ValueError:
+                  raise SystemExit(
+                      f"Invalid {name}: must be a positive integer."
+                  )
+
+              if number < 1:
+                  raise SystemExit(
+                      f"Invalid {name}: must be at least 1."
+                  )
+
+              return number
+
+          start = positive_int("START_ROW")
+          batch_count = positive_int("BATCH_COUNT")
+          batch_size = positive_int("BATCH_SIZE")
+
+          if batch_size > 10:
+              raise SystemExit("Maximum batch_size is 10.")
+
+          db = json.loads(
+              Path("database.json").read_text(encoding="utf-8")
+          )
+
+          table = next(
+              (
+                  v for k, v in db["tables"].items()
+                  if k.casefold() == "credentials"
+              ),
+              None
+          )
+
+          if table is None:
+              raise SystemExit("Credentials table not found.")
+
+          headers = table.get("headers", [])
+          rows = table.get("rows", [])
+
+          if not rows:
+              raise SystemExit("Credentials table contains no rows.")
+
+          if start > len(rows):
+              raise SystemExit(
+                  f"start_row {start} exceeds available rows {len(rows)}."
+              )
+
+          idx = {
+              str(h).strip().casefold(): i
+              for i, h in enumerate(headers)
+          }
+
+          status_i = idx.get("account_status")
+          handle_i = idx.get("bsky_handle")
+
+          if handle_i is None:
+              raise SystemExit(
+                  "Credentials table has no BSKY_HANDLE column."
+              )
+
+          final_row = min(
+              start + batch_count * batch_size - 1,
+              len(rows)
+          )
+
+          actual_batches = (
+              (final_row - start) // batch_size + 1
+          )
+
+          successful = 0
+          skipped = 0
+          attempted = 0
+
+          print("=" * 60)
+          print("BLUESKY POSTER - SEQUENTIAL BATCH PROCESSING")
+          print("=" * 60)
+          print(f"Available Credentials rows: {len(rows)}")
+          print(f"Starting row: {start}")
+          print(f"Final row: {final_row}")
+          print(f"Batch size: {batch_size}")
+          print(f"Requested batches: {batch_count}")
+          print(f"Batches to execute: {actual_batches}")
+          print("Parallel batches: 1")
+          print("=" * 60)
+
+          for batch_no in range(1, actual_batches + 1):
+
+              batch_start = start + (batch_no - 1) * batch_size
+
+              batch_end = min(
+                  batch_start + batch_size - 1,
+                  final_row
+              )
+
+              print()
+              print("#" * 60)
+              print(
+                  f"BATCH {batch_no}/{actual_batches}: "
+                  f"Credentials rows {batch_start}-{batch_end}"
+              )
+              print("#" * 60)
+
+              for rowno in range(batch_start, batch_end + 1):
+
+                  row = rows[rowno - 1]
+
+                  handle = str(
+                      row[handle_i]
+                      if handle_i < len(row)
+                      else ""
+                  ).strip()
+
+                  status = str(
+                      row[status_i]
+                      if status_i is not None and status_i < len(row)
+                      else ""
+                  ).strip().lower()
+
+                  if not handle:
+                      print(f"SKIP row {rowno}: missing handle")
+                      skipped += 1
+                      continue
+
+                  if any(
+                      x in status
+                      for x in (
+                          "banned",
+                          "suspended",
+                          "taken down",
+                          "auth failed",
+                          "disabled",
+                          "paused"
+                      )
+                  ):
+                      print(f"SKIP row {rowno}: {status}")
+                      skipped += 1
+                      continue
+
+                  print()
+                  print(
+                      f"Processing Credentials row {rowno}: "
+                      f"@{handle}"
+                  )
+
+                  env = os.environ.copy()
+                  env["ACCOUNT_ROW"] = str(rowno)
+
+                  result = subprocess.run(
+                      [
+                          "python",
+                          "-u",
+                          "bsky_poster_mega.py",
+                          "--once"
+                      ],
+                      env=env
+                  )
+
+                  attempted += 1
+
+                  if result.returncode != 0:
+                      raise SystemExit(
+                          f"FAILED: Credentials row {rowno}, "
+                          f"exit code {result.returncode}. "
+                          "Stopping subsequent batches to prevent "
+                          "unintended posting."
+                      )
+
+                  successful += 1
+
+              print()
+              print(
+                  f"BATCH {batch_no}/{actual_batches} COMPLETED. "
+                  f"Successful={successful}, Skipped={skipped}"
+              )
+
+          print()
+          print("=" * 60)
+          print("ALL REQUESTED BATCHES COMPLETED")
+          print("=" * 60)
+          print(f"Accounts attempted: {attempted}")
+          print(f"Successful: {successful}")
+          print(f"Skipped: {skipped}")
+          print(f"Rows covered: {start}-{final_row}")
+          print("=" * 60)
           PY
+
       - name: Export dashboard data
         if: always()
         env:
           MEGA_DB_PATH: database.json
           GITHUB_RUN_STATUS: ${{ job.status }}
         run: |
+          set -euo pipefail
+
           if [ -s database.json ]; then
-            python dashboard_export.py || echo "::warning::Dashboard export failed; database backup will still be attempted."
+            python dashboard_export.py || {
+              echo "::warning::Dashboard export failed; database backup will still be attempted."
+            }
           fi
+
       - name: Upload canonical database, poster, dashboard and sessions to Mega
         if: always()
         env:
@@ -268,15 +725,45 @@ jobs:
           MEGA_FOLDER: ${{ inputs.mega_folder }}
         run: |
           set -euo pipefail
-          test -s database.json
-          rclone --config "$RUNNER_TEMP/rclone.conf" copyto database.json "$REMOTE:$MEGA_FOLDER/database.json"
-          rclone --config "$RUNNER_TEMP/rclone.conf" copyto bsky_poster_mega.py "$REMOTE:$MEGA_FOLDER/bsky_poster.py"
-          rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard.html "$REMOTE:$MEGA_FOLDER/dashboard.html"
+
+          test -s database.json || {
+            echo "::error::database.json is missing; refusing to upload an empty database."
+            exit 1
+          }
+
+          test -s bsky_poster_mega.py || {
+            echo "::error::Generated Mega poster is missing."
+            exit 1
+          }
+
+          rclone --config "$RUNNER_TEMP/rclone.conf" \
+            copyto database.json \
+            "$REMOTE:$MEGA_FOLDER/database.json"
+
+          rclone --config "$RUNNER_TEMP/rclone.conf" \
+            copyto bsky_poster_mega.py \
+            "$REMOTE:$MEGA_FOLDER/bsky_poster.py"
+
+          if [ -s dashboard.html ]; then
+            rclone --config "$RUNNER_TEMP/rclone.conf" \
+              copyto dashboard.html \
+              "$REMOTE:$MEGA_FOLDER/dashboard.html"
+          else
+            echo "::warning::dashboard.html not found; skipping dashboard upload."
+          fi
+
           if [ -s dashboard-data.json ]; then
-            rclone --config "$RUNNER_TEMP/rclone.conf" copyto dashboard-data.json "$REMOTE:$MEGA_FOLDER/dashboard-data.json"
+            rclone --config "$RUNNER_TEMP/rclone.conf" \
+              copyto dashboard-data.json \
+              "$REMOTE:$MEGA_FOLDER/dashboard-data.json"
           fi
-          rclone --config "$RUNNER_TEMP/rclone.conf" mkdir "$REMOTE:$MEGA_FOLDER/sessions"
+
+          rclone --config "$RUNNER_TEMP/rclone.conf" \
+            mkdir "$REMOTE:$MEGA_FOLDER/sessions"
+
           if [ -d sessions ]; then
-            rclone --config "$RUNNER_TEMP/rclone.conf" copy sessions "$REMOTE:$MEGA_FOLDER/sessions"
+            rclone --config "$RUNNER_TEMP/rclone.conf" \
+              copy sessions "$REMOTE:$MEGA_FOLDER/sessions"
           fi
+
           echo "Mega database and encrypted sessions uploaded."
