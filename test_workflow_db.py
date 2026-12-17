@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 import workflow_db
+import poster_migrate
 
 
 def dump(path, value):
@@ -15,6 +16,11 @@ def dump(path, value):
 
 
 def main():
+    source = Path(__file__).with_name("bsky_poster.py").read_text(encoding="utf-8")
+    generated = poster_migrate.migrate(source)
+    assert 'status_normalized.startswith("CLAIMED_")' in generated
+    assert 'status_normalized.startswith("UNCERTAIN")' in generated
+
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         base = {
@@ -94,7 +100,7 @@ def main():
         assert [r[2] for r in second["tables"]["LinkPlan"]["rows"]] == ["CLAIMED_RESERVED", ""]
         assert (prep / "batch-inputs" / "batch-input-0001" / "sessions" / "alice.session.enc").exists()
         assert not (prep / "batch-inputs" / "batch-input-0001" / "sessions" / "bob.session.enc").exists()
-    print("Parallel three-way merge, LinkPlan partitioning, and session merge passed.")
+    print("Parallel merge, session merge, PostPlan reservation, and migration safeguards passed.")
 
 
 if __name__ == "__main__":
