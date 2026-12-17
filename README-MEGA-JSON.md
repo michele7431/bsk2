@@ -4,7 +4,7 @@ This repository runs the Bluesky poster against a JSON database stored on Mega. 
 
 ## Data on Mega
 
-The workflow expects this layout on the configured Mega remote:
+The workflow stores this layout on one designated **state remote** (default `mega1`). Media files are searched across all numbered media remotes (`mega1`, `mega2`, `mega3`, ...):
 
 ```text
 BlueskyPoster/
@@ -26,7 +26,7 @@ Your uploaded database format is supported: `schemaVersion` plus `tables`, with 
 
 Open **Settings → Secrets and variables → Actions** and create:
 
-1. `RCLONE_CONF`: complete rclone configuration text. The remote section name must match the workflow's `mega_remote_name` input. For the uploaded configuration, the remote name is `mega`.
+1. `RCLONE_CONF`: the complete rclone configuration text containing **every Mega account remote**. Keep each account as its own rclone section, for example `[mega1]`, `[mega2]`, ... `[mega10]`. Do not replace the file with a single remote when adding accounts. The workflow auto-discovers numbered media remotes using the `media_remote_base` input (default `mega`). The `state_remote_name` input (default `mega1`) selects which one holds `BlueskyPoster/database.json`, backups, dashboard and sessions. That state remote can also be searched for media if it has the account media folder.
 2. `SESSION_ENCRYPTION_KEY`: a stable Fernet key used only for encrypted Bluesky session files. Generate it once on your own machine:
 
    ```bash
@@ -45,7 +45,7 @@ The workflow is at **Actions → Bluesky Poster (Mega JSON)**.
 - Manual run with `migration_only = true` restores the canonical database, checks its structure, makes a timestamped backup on Mega, generates the Mega-backed poster, and uploads the database, poster, dashboard, and encrypted sessions. It does not log in to Bluesky or publish posts.
 - Manual run with `migration_only = false` does the same restore and backup, then processes the selected Credentials data rows **sequentially on one runner** and uploads the updated database and sessions to Mega.
 
-Use `mega_remote_name = mega` and `mega_folder = BlueskyPoster` for the uploaded rclone configuration. Start with a small row range (for example, 1–2) after the migration-only run succeeds. Posting mode publishes real posts; do not use it as a dry run.
+Use `state_remote_name = mega1`, `media_remote_base = mega`, and `mega_folder = BlueskyPoster` for the current naming convention. Add future accounts as `[mega7]`, `[mega8]`, `[mega9]`, `[mega10]`, etc. in the same `RCLONE_CONF` secret; the poster will discover them automatically on the next run. Keep the Credentials rows’ `MEGA_UPLOAD_FOLDER` and `MEGA_PROCESSED_FOLDER` values aligned with the folder names used on each media account, because the current poster expects the same folder names across the discovered remotes. Start with a small row range (for example, 1–2) after the migration-only run succeeds. Posting mode publishes real posts; do not use it as a dry run.
 
 The serial runner is intentional: two rows with the same Bluesky handle share one encrypted session filename. Processing them in parallel can recreate a conflicting-session merge. Sequential processing avoids that race and retains both rows and their independent settings.
 
