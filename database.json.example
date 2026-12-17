@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "tables": {
+    "Credentials": {"headers": ["BSKY_HANDLE", "BSKY_APP_PW", "HASHTAGS", "MEGA_UPLOAD_FOLDER", "MEGA_PROCESSED_FOLDER", "LINK_URL", "LINK_DISPLAY_TEXT", "ACCOUNT_STATUS", "ACCOUNT_STATUS_AT", "ASSIGNED_REPO", "ASSIGNED_STATUS", "ASSIGNED_AT", "PROXY_IP", "PROXY_PORT", "PROXY_ASSIGNED_AT", "VIDEO_COUNT_TODAY", "VIDEO_COUNT_DATE"], "rows": []},
+    "Settings": {"headers": ["KEY", "VALUE"], "rows": []},
+    "Report": {"headers": ["Timestamp (UTC)", "Handle", "Followers", "Gained", "Top Post", "Engagement", "Status"], "rows": []},
+    "PostAnalytics": {"headers": ["Snapshot UTC", "Handle", "Followers at snapshot", "Post URI", "Post URL", "Post created UTC", "Full caption", "Hashtags", "Likes", "Replies", "Reposts", "Quotes", "Engagement"], "rows": []},
+    "Proxies": {"headers": ["IP", "Port", "ResponseTime(s)", "Status"], "rows": []},
+    "PostPlan": {"headers": ["File Name", "Caption", "hashtags", "status"], "rows": []},
+    "LinkPlan": {"headers": ["URL", "Caption", "hashtags", "status"], "rows": []}
+  }
+}

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Build isolated per-matrix-job snapshots and partition LinkPlan URL rows."""
+from __future__ import annotations
+import copy
+import json
+import math
+import os
+import re
+import shutil
+from pathlib import Path
+
+
+def read(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def write(path, value):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n",
+                          encoding="utf-8")
+
+
+def key_for(tables, wanted):
+    return next((k for k in tables if k.strip().lower() == wanted.strip().lower()), None)
+
+
+def safe_handle(handle):
+    return re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(handle).lstrip("@"))
+
+
+def main():
+    start = int(os.environ["START_ROW"])
+    end = int(os.environ["END_ROW"])
+    size = int(os.environ["BATCH_SIZE"])
+    if start < 1 or end < start or size < 1:
+        raise SystemExit("Invalid start/end/batch size.")
+
+    database_path = Path("database.json")
+    base = read(database_path)
+    tables = base.get("tables")
+    if not isinstance(tables, dict):
+        raise SystemExit("database.json must be normalized before batch preparation.")
+
+    batches = []
+    for number, first in enumerate(range(start, end + 1, size), 1):
+        batches.append((f"{number:04d}", first, min(first + size - 1, end)))
+
+    creds_key = key_for(tables, "Credentials")
+    creds = tables.get(creds_key, {}) if creds_key else {}
+    creds_headers = [str(x).strip().upper() for x in creds.get("headers", [])]
+    creds_rows = creds.get("rows", [])
+    def cval(row, name):
+        try:
+            idx = creds_headers.index(name)
+            return row[idx] if idx < len(row) else ""
+        except ValueError:
+            return ""
+
+    settings_key = key_for(tables, "Settings")
+    settings = {}
+    if settings_key:
+        st = tables[settings_key]
+        sh = [str(x).strip().upper() for x in st.get("headers", [])]
+        try:
+            ki, vi = sh.index("KEY"), sh.index("VALUE")
+            for row in st.get("rows", []):
+                if len(row) > ki and row[ki]:
+                    settings[str(row[ki]).strip().upper()] = row[vi] if len(row) > vi else ""
+        except ValueError:
+            pass
+
+    link_names = set()
+    for row_num in range(start, end + 1):
+        row = creds_rows[row_num - 1] if row_num - 1 < len(creds_rows) else []
+        name = cval(row, "LINK_PLAN_SHEET_NAME") or settings.get("LINK_PLAN_SHEET_NAME") or "LinkPlan"
+        if str(name).strip():
+            link_names.add(str(name).strip())
+    if not link_names:
+        link_names.add("LinkPlan")
+
+    allocations = {}
+    available_by_table = {}
+    for wanted in sorted(link_names):
+        table_key = key_for(tables, wanted)
+        if table_key is None:
+            continue
+        table = tables[table_key]
+        headers = table.setdefault("headers", [])
+        upper = [str(x).strip().upper() for x in headers]
+        if "URL" not in upper:
+            continue
+        if "STATUS" not in upper:
+            headers.append("Status")
+            upper.append("STATUS")
+        url_idx, status_idx = upper.index("URL"), upper.index("STATUS")
+        available = []
+        for idx, row in enumerate(table.setdefault("rows", [])):
+            url = row[url_idx] if url_idx < len(row) else ""
+            status = str(row[status_idx] if status_idx < len(row) else "").strip().lower()
+            if url and status != "posted" and not status.startswith("claimed_"):
+                available.append(idx + 2)  # worksheet row number
+        allocations[table_key] = [[] for _ in batches]
+        if available:
+            chunk = math.ceil(len(available) / len(batches))
+            for i in range(len(batches)):
+                allocations[table_key][i] = available[i * chunk:(i + 1) * chunk]
+        available_by_table[table_key] = (url_idx, status_idx, available)
+
+    # Persist any newly-added Status headers in the canonical baseline.
+    write(database_path, base)
+
+    output_root = Path("batch-inputs")
+    if output_root.exists():
+        shutil.rmtree(output_root)
+    sessions_root = Path(os.environ.get("MEGA_SESSION_DIR", "sessions"))
+
+    for i, (batch_id, first, last) in enumerate(batches):
+        snapshot = copy.deepcopy(base)
+        allowed = {}
+        for table_key, (url_idx, status_idx, available) in available_by_table.items():
+            allowed_rows = set(allocations[table_key][i])
+            allowed[table_key] = sorted(allowed_rows)
+            table = snapshot["tables"][table_key]
+            for idx, row in enumerate(table.get("rows", [])):
+                sheet_row = idx + 2
+                if sheet_row in available and sheet_row not in allowed_rows:
+                    while len(row) <= status_idx:
+                        row.append("")
+                    row[status_idx] = "CLAIMED_RESERVED"
+
+        folder = output_root / f"batch-input-{batch_id}"
+        folder.mkdir(parents=True, exist_ok=True)
+        write(folder / "database.json", snapshot)
+        write(folder / "linkplan_allocations.json", allowed)
+        batch_sessions = folder / "sessions"
+        batch_sessions.mkdir(exist_ok=True)
+        for row_num in range(first, last + 1):
+            row = creds_rows[row_num - 1] if row_num - 1 < len(creds_rows) else []
+            handle = cval(row, "BSKY_HANDLE")
+            if not handle:
+                continue
+            session_file = sessions_root / (safe_handle(handle) + ".session.enc")
+            if session_file.is_file():
+                shutil.copy2(session_file, batch_sessions / session_file.name)
+        print(f"Prepared batch {batch_id}: Credentials rows {first}-{last}; "
+              f"{sum(len(v) for v in allowed.values())} reserved LinkPlan row(s).")
+
+    print(f"Created {len(batches)} isolated batch inputs.")
+    
+
+if __name__ == "__main__":
+    main()
