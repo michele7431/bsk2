@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T13:01:48.935015+00:00",
+  "generatedAt": "2026-12-18T13:01:57.106813+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -47101,8 +47101,8 @@
       "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
       "repository": "michele7431/bsk2",
       "sha": "9cf1338f8fb5f0e0de59981aba40719b356dd4c7",
-      "updatedAt": "2026-12-18T13:01:48.934979+00:00",
-      "status": "starting",
+      "updatedAt": "2026-12-18T13:01:57.106768+00:00",
+      "status": "running",
       "url": "https://github.com/michele7431/bsk2/actions/runs/50300446249"
     },
     {
@@ -47238,18 +47238,18 @@
   ],
   "runProgress": {
     "runId": "50300446249",
-    "status": "starting",
+    "status": "running",
     "startedAt": "2026-12-18T13:01:48.205372+00:00",
-    "updatedAt": "2026-12-18T13:01:48.435641+00:00",
+    "updatedAt": "2026-12-18T13:01:56.636036+00:00",
     "total": 190,
     "completed": 0,
     "attempted": 0,
     "successful": 0,
     "skipped": 0,
     "failed": 0,
-    "currentRow": "",
-    "currentHandle": "",
-    "message": "Database restored from MEGA; posting run initialized."
+    "currentRow": "1",
+    "currentHandle": "feliciabridges.bsky.social",
+    "message": "Starting @feliciabridges.bsky.social"
   },
   "planSummary": {
     "postPlan": {
