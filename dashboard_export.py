@@ -170,6 +170,21 @@ def main() -> None:
     link_plan_summary = plan_counts("LinkPlan")
     plan_headers, plan_rows = get_table(db, "PostPlan")
     plan_records = objects(plan_headers, plan_rows)
+    posted_plan_items = []
+    for rec in plan_records:
+        status = str(get(rec, "Status")).strip()
+        if status.casefold() not in ("posted", "published", "success", "complete", "done"):
+            continue
+        posted_plan_items.append({
+            "file": str(get(rec, "File Name") or get(rec, "Filename") or get(rec, "File")),
+            "caption": str(get(rec, "Caption")),
+            "handle": handle(get(rec, "BSKY_HANDLE") or get(rec, "Handle")),
+            "postedAt": stamp(get(rec, "Posted At") or get(rec, "Timestamp UTC") or get(rec, "Posted UTC")),
+            "url": str(get(rec, "Post URL") or get(rec, "URL")),
+            "status": status,
+        })
+    posted_plan_items = posted_plan_items[-100:][::-1]
+
     media_summary = {"images": 0, "videos": 0, "other": 0}
     for rec in plan_records:
         filename = str(get(rec, "File Name") or get(rec, "Filename") or get(rec, "File") or "").strip()
@@ -217,7 +232,7 @@ def main() -> None:
         "credentialRows": credentials, "accountHistory": history, "posts": posts,
         "postSnapshots": snapshot_rows, "batchHistory": batches[:200], "runProgress": run_progress,
         "planSummary": {"postPlan": post_plan_summary, "linkPlan": link_plan_summary, "media": media_summary},
-        "postingEvents": posting_events,
+        "postingEvents": posting_events, "postedPlanItems": posted_plan_items,
         "deduplication": {"reportKey": "handle + report timestamp", "postKey": "post URI; latest snapshot retained"}}
     write_atomic(out_path, payload)
     print(f"Exported {out_path}: {len(payload['accounts'])} latest accounts, {len(history)} unique reports, {len(posts)} unique posts, {len(credentials)} credential rows")
