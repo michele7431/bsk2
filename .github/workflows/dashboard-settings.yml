@@ -1,0 +1,100 @@
+name: Save dashboard setting to MEGA
+
+on:
+  workflow_dispatch:
+    inputs:
+      row_num:
+        description: "Dashboard Settings table row number (D1-style row number)"
+        required: true
+        type: string
+      setting_key:
+        description: "Expected setting key, used to protect against stale row numbers"
+        required: true
+        type: string
+      value:
+        description: "New setting value"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bluesky-poster-mega-json
+  cancel-in-progress: false
+
+jobs:
+  save-setting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      STATE_REMOTE: mega1
+      MEGA_FOLDER: BlueskyPoster
+      RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
+      SETTING_ROW_NUM: ${{ inputs.row_num }}
+      SETTING_KEY: ${{ inputs.setting_key }}
+      SETTING_VALUE: ${{ inputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+      - name: Configure MEGA
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF secret"; exit 1; }
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG_PATH"
+          chmod 600 "$RCLONE_CONFIG_PATH"
+          rclone --config "$RCLONE_CONFIG_PATH" lsf "$STATE_REMOTE:$MEGA_FOLDER" >/dev/null
+      - name: Download canonical MEGA database
+        run: |
+          set -euo pipefail
+          rclone --config "$RCLONE_CONFIG_PATH" copyto "$STATE_REMOTE:$MEGA_FOLDER/database.json" database.json
+          python - <<'PY'
+          import json, os, tempfile
+          from pathlib import Path
+          path = Path("database.json")
+          db = json.loads(path.read_text(encoding="utf-8"))
+          if not isinstance(db, dict) or not isinstance(db.get("tables"), dict):
+              raise SystemExit("MEGA database is invalid; refusing to overwrite it.")
+          table_key = next((k for k in db["tables"] if k.casefold() == "settings"), None)
+          if table_key is None:
+              raise SystemExit("Settings table not found in MEGA database.")
+          table = db["tables"][table_key]
+          headers = [str(x).strip().casefold() for x in table.get("headers", [])]
+          if "key" not in headers or "value" not in headers:
+              raise SystemExit("Settings table must contain KEY and VALUE columns.")
+          row_num = int(os.environ["SETTING_ROW_NUM"])
+          index = row_num - 2
+          rows = table.get("rows", [])
+          if index < 0 or index >= len(rows):
+              raise SystemExit(f"Setting row {row_num} is outside the current MEGA Settings table.")
+          row = rows[index]
+          key_i, value_i = headers.index("key"), headers.index("value")
+          actual_key = str(row[key_i] if key_i < len(row) else "").strip()
+          if actual_key != os.environ["SETTING_KEY"]:
+              raise SystemExit("Setting key mismatch; no changes were made. Refresh the dashboard.")
+          while len(row) <= value_i:
+              row.append("")
+          row[value_i] = os.environ["SETTING_VALUE"]
+          fd, tmp = tempfile.mkstemp(prefix="database.", suffix=".json", dir=".")
+          with os.fdopen(fd, "w", encoding="utf-8") as f:
+              json.dump(db, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+              f.flush()
+              os.fsync(f.fileno())
+          os.replace(tmp, path)
+          print(f"Updated MEGA Settings row {row_num}: {actual_key}")
+          PY
+      - name: Back up and upload updated canonical database
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          rclone --config "$RCLONE_CONFIG_PATH" mkdir "$STATE_REMOTE:$MEGA_FOLDER/backups"
+          rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/backups/database-settings-$stamp.json"
+          rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/database.json"
+          echo "Dashboard setting saved to canonical MEGA database."
