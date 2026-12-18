@@ -183,6 +183,16 @@ def main() -> None:
         else:
             media_summary["other"] += 1
 
+    event_headers, event_data = get_table(db, "PostingEvents")
+    event_records = objects(event_headers, event_data)
+    posting_events = [{
+        "timestamp": stamp(get(rec, "Timestamp UTC")),
+        "row": str(get(rec, "Credentials Row")),
+        "handle": handle(get(rec, "Handle")),
+        "result": str(get(rec, "Result")),
+        "message": str(get(rec, "Message")),
+    } for rec in event_records[-100:]][::-1]
+
     previous_path = Path(os.getenv("PREVIOUS_DASHBOARD_JSON", "dashboard-data.previous.json"))
     previous = {}
     if previous_path.is_file():
@@ -207,6 +217,7 @@ def main() -> None:
         "credentialRows": credentials, "accountHistory": history, "posts": posts,
         "postSnapshots": snapshot_rows, "batchHistory": batches[:200], "runProgress": run_progress,
         "planSummary": {"postPlan": post_plan_summary, "linkPlan": link_plan_summary, "media": media_summary},
+        "postingEvents": posting_events,
         "deduplication": {"reportKey": "handle + report timestamp", "postKey": "post URI; latest snapshot retained"}}
     write_atomic(out_path, payload)
     print(f"Exported {out_path}: {len(payload['accounts'])} latest accounts, {len(history)} unique reports, {len(posts)} unique posts, {len(credentials)} credential rows")
