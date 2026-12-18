@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T13:01:57.106813+00:00",
+  "generatedAt": "2026-12-18T13:02:23.286050+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -556,11 +556,11 @@
       "status": "OK"
     },
     {
-      "timestamp": "2026-12-17 06:47 UTC",
+      "timestamp": "2026-12-18 13:02 UTC",
       "handle": "feliciabridges.bsky.social",
       "followers": 6,
-      "gained": 3,
-      "topPost": "1) Say hi if I should send you this full video #bwc #gay #gayp… (2) | 2) Say hi if I should send you this full video 💖 Join my OnlyF… (2)",
+      "gained": 0,
+      "topPost": "1) #bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfan… (2) | 2) I'm a top modelcome see me 💖 Start 1-on-1 chat 😘 https://my… (2)",
       "engagement": 2,
       "status": "OK"
     },
@@ -2841,6 +2841,15 @@
     }
   ],
   "accountHistory": [
+    {
+      "timestamp": "2026-12-18 13:02 UTC",
+      "handle": "feliciabridges.bsky.social",
+      "followers": 6,
+      "gained": 0,
+      "topPost": "1) #bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfan… (2) | 2) I'm a top modelcome see me 💖 Start 1-on-1 chat 😘 https://my… (2)",
+      "engagement": 2,
+      "status": "OK"
+    },
     {
       "timestamp": "2026-12-18 12:48 UTC",
       "handle": "sherrymartinez.bsky.social",
@@ -15582,6 +15591,23 @@
       "followerGained": 0
     },
     {
+      "snapshotAt": "2026-12-18 13:02 UTC",
+      "handle": "feliciabridges.bsky.social",
+      "followers": 6,
+      "uri": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4wm6ryvev2x",
+      "url": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4wm6ryvev2x",
+      "createdAt": "2026-12-18T08:45:59.128246+00:00",
+      "caption": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "likes": 2,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 2,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
       "snapshotAt": "2026-12-18 12:48 UTC",
       "handle": "sherrymartinez.bsky.social",
       "followers": 7,
@@ -15665,6 +15691,23 @@
       "engagement": 0,
       "saves": null,
       "followerGained": 1
+    },
+    {
+      "snapshotAt": "2026-12-18 13:02 UTC",
+      "handle": "feliciabridges.bsky.social",
+      "followers": 6,
+      "uri": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4wauh5bfs2u",
+      "url": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4wauh5bfs2u",
+      "createdAt": "2026-12-18T05:23:21.020699+00:00",
+      "caption": "Feet\n\n💖 Tap for more of me 😘 https://mylust-two.vercel.app/jw0556\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
+      "saves": null,
+      "followerGained": 0
     },
     {
       "snapshotAt": "2026-12-18 12:43 UTC",
@@ -15777,6 +15820,23 @@
       "createdAt": "2026-12-17T18:45:40.320290+00:00",
       "caption": "\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
       "hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 13:02 UTC",
+      "handle": "feliciabridges.bsky.social",
+      "followers": 6,
+      "uri": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4v57uj75w2w",
+      "url": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4v57uj75w2w",
+      "createdAt": "2026-12-17T18:45:29.435669+00:00",
+      "caption": "\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
       "likes": 1,
       "replies": 0,
       "reposts": 0,
@@ -16003,6 +16063,23 @@
       "reposts": 0,
       "quotes": 0,
       "engagement": 0,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 13:02 UTC",
+      "handle": "feliciabridges.bsky.social",
+      "followers": 6,
+      "uri": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4ukwoomjc2o",
+      "url": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4ukwoomjc2o",
+      "createdAt": "2026-12-17T13:18:13.994190+00:00",
+      "caption": "Reddit\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
       "saves": null,
       "followerGained": 0
     },
@@ -18638,6 +18715,23 @@
       "reposts": 0,
       "quotes": 0,
       "engagement": 1,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 13:02 UTC",
+      "handle": "feliciabridges.bsky.social",
+      "followers": 6,
+      "uri": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4u7ejtsq32w",
+      "url": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4u7ejtsq32w",
+      "createdAt": "2026-12-17T09:51:13.772718+00:00",
+      "caption": "I'm a top modelcome see me\n\n💖 Start 1-on-1 chat 😘 https://mylust-two.vercel.app/jw0556\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "likes": 2,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 2,
       "saves": null,
       "followerGained": 0
     },
@@ -23382,7 +23476,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 3
+      "followerGained": 0
     },
     {
       "snapshotAt": "2026-12-17 13:22 UTC",
@@ -23637,7 +23731,7 @@
       "quotes": 0,
       "engagement": 1,
       "saves": null,
-      "followerGained": 3
+      "followerGained": 0
     },
     {
       "snapshotAt": "2026-12-17 06:47 UTC",
@@ -23654,7 +23748,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 3
+      "followerGained": 0
     },
     {
       "snapshotAt": "2026-12-17 06:47 UTC",
@@ -23671,7 +23765,7 @@
       "quotes": 0,
       "engagement": 2,
       "saves": null,
-      "followerGained": 3
+      "followerGained": 0
     },
     {
       "snapshotAt": "2026-12-17 07:07 UTC",
@@ -24589,7 +24683,7 @@
       "quotes": 0,
       "engagement": 2,
       "saves": null,
-      "followerGained": 3
+      "followerGained": 0
     },
     {
       "snapshotAt": "2026-12-17 07:22 UTC",
@@ -47092,6 +47186,86 @@
       "Quotes": 0,
       "Engagement": 0,
       "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:02 UTC",
+      "Handle": "feliciabridges.bsky.social",
+      "Followers at snapshot": 6,
+      "Post URI": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4wm6ryvev2x",
+      "Post URL": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4wm6ryvev2x",
+      "Post created UTC": "2026-12-18T08:45:59.128246+00:00",
+      "Full caption": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Likes": 2,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 2,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:02 UTC",
+      "Handle": "feliciabridges.bsky.social",
+      "Followers at snapshot": 6,
+      "Post URI": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4wauh5bfs2u",
+      "Post URL": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4wauh5bfs2u",
+      "Post created UTC": "2026-12-18T05:23:21.020699+00:00",
+      "Full caption": "Feet\n\n💖 Tap for more of me 😘 https://mylust-two.vercel.app/jw0556\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:02 UTC",
+      "Handle": "feliciabridges.bsky.social",
+      "Followers at snapshot": 6,
+      "Post URI": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4v57uj75w2w",
+      "Post URL": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4v57uj75w2w",
+      "Post created UTC": "2026-12-17T18:45:29.435669+00:00",
+      "Full caption": "\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:02 UTC",
+      "Handle": "feliciabridges.bsky.social",
+      "Followers at snapshot": 6,
+      "Post URI": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4ukwoomjc2o",
+      "Post URL": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4ukwoomjc2o",
+      "Post created UTC": "2026-12-17T13:18:13.994190+00:00",
+      "Full caption": "Reddit\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:02 UTC",
+      "Handle": "feliciabridges.bsky.social",
+      "Followers at snapshot": 6,
+      "Post URI": "at://did:plc:trgwgn4yidhtahv6fwyuqxcs/app.bsky.feed.post/3n4u7ejtsq32w",
+      "Post URL": "https://bsky.app/profile/feliciabridges.bsky.social/post/3n4u7ejtsq32w",
+      "Post created UTC": "2026-12-17T09:51:13.772718+00:00",
+      "Full caption": "I'm a top modelcome see me\n\n💖 Start 1-on-1 chat 😘 https://mylust-two.vercel.app/jw0556\n\n#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Hashtags": "#bwc #gay #gayporn #hairy #hole #jock #men #muscle #onlyfans #rim",
+      "Likes": 2,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 2,
+      "Saves": ""
     }
   ],
   "batchHistory": [
@@ -47101,7 +47275,7 @@
       "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
       "repository": "michele7431/bsk2",
       "sha": "9cf1338f8fb5f0e0de59981aba40719b356dd4c7",
-      "updatedAt": "2026-12-18T13:01:57.106768+00:00",
+      "updatedAt": "2026-12-18T13:02:23.286012+00:00",
       "status": "running",
       "url": "https://github.com/michele7431/bsk2/actions/runs/50300446249"
     },
@@ -47240,7 +47414,7 @@
     "runId": "50300446249",
     "status": "running",
     "startedAt": "2026-12-18T13:01:48.205372+00:00",
-    "updatedAt": "2026-12-18T13:01:56.636036+00:00",
+    "updatedAt": "2026-12-18T13:02:22.588214+00:00",
     "total": 190,
     "completed": 0,
     "attempted": 0,
@@ -47249,15 +47423,15 @@
     "failed": 0,
     "currentRow": "1",
     "currentHandle": "feliciabridges.bsky.social",
-    "message": "Starting @feliciabridges.bsky.social"
+    "message": "Posted media: punyemotionalclingfish.mp4"
   },
   "planSummary": {
     "postPlan": {
       "total": 12213,
-      "posted": 1152,
+      "posted": 1153,
       "failed": 0,
       "inProgress": 0,
-      "pending": 11061
+      "pending": 11060
     },
     "linkPlan": {
       "total": 2020,
@@ -47273,6 +47447,13 @@
     }
   },
   "postingEvents": [
+    {
+      "timestamp": "2026-12-18T13:02:22.834675+00:00",
+      "row": "1",
+      "handle": "feliciabridges.bsky.social",
+      "result": "post",
+      "message": "Posted media: punyemotionalclingfish.mp4"
+    },
     {
       "timestamp": "2026-12-18T12:48:44.763112+00:00",
       "row": "16",
