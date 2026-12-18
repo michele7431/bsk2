@@ -122,7 +122,11 @@ def checkpoint_current(message):
     while len(row)<len(t["headers"]): row.append("")
     for key,value in (("updated utc",now()),("message",message)):
         if key in ix: row[ix[key]]=value
+    row_i=ix.get("current row"); handle_i=ix.get("current handle")
+    current_row=row[row_i] if row_i is not None and row_i<len(row) else ""
+    current_handle=row[handle_i] if handle_i is not None and handle_i<len(row) else ""
     save_db(db)
+    append_event(current_row,current_handle,"post",message)
     status_i=ix.get("status")
     status=str(row[status_i]) if status_i is not None and status_i<len(row) else "running"
     sync_checkpoint(status)
