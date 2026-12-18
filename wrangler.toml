@@ -14,3 +14,7 @@ directory = "./public"
 binding = "ASSETS"
 
 # Verified Cloudflare account pinned above; no account-id secret override.
+
+[[kv_namespaces]]
+binding = "SETTINGS"
+id = "da974d7ae8634b958ab31322ae9c578b"
