@@ -43,7 +43,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const num=v=>Number(v||0).toLocaleString();
 const norm=v=>String(v||'').trim().toLowerCase();
 function toast(s){$('toast').textContent=s;$('toast').classList.remove('hidden');setTimeout(()=> $('toast').classList.add('hidden'),2800)}
-async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{'X-API-Key':key,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||('HTTP '+r.status));return j}
+async function api(path,method='GET',body){const apiBase='https://bluesky-poster-api.bsk2-poster.workers.dev';const r=await fetch(apiBase+path,{method,headers:{'X-API-Key':key,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||('HTTP '+r.status));return j}
 async function table(name){if(cache[name])return cache[name];cache[name]=await api('/api/admin/table?name='+encodeURIComponent(name));return cache[name]}
 async function reload(){cache={};await renderView();$('status').textContent='Live · '+new Date().toLocaleTimeString()}
 function rows(name){return cache[name]?.rows||[]}
