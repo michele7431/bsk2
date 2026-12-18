@@ -10,7 +10,7 @@ EXPORT=Path(os.getenv("DASHBOARD_OUTPUT","dashboard-data.json"))
 REMOTE=os.environ["STATE_REMOTE"]
 FOLDER=os.getenv("MEGA_FOLDER","BlueskyPoster")
 RCLONE=os.environ.get("RCLONE_CONFIG_PATH","")
-RUN_ID=os.getenv("GITHUB_RUN_ID","local")
+RUN_ID=os.getenv("GITHUB_RUN_ID","local") + (("-" + os.getenv("BATCH_ID","")) if os.getenv("PARALLEL_BATCH_MODE") == "1" else "")
 REPO=os.getenv("GITHUB_REPOSITORY","michele7431/bsk2")
 BRANCH=os.getenv("GITHUB_REF_NAME","main")
 POSTER=os.getenv("POSTER_SCRIPT","bsky_poster_mega.py")
@@ -91,6 +91,10 @@ def rclone(*args):
     subprocess.run(cmd,check=True)
 
 def sync_checkpoint(status):
+    if os.getenv("PARALLEL_BATCH_MODE") == "1":
+        # Each matrix worker writes only its isolated artifact. The merge job is
+        # the sole writer to canonical MEGA and the shared dashboard feed.
+        return
     env=os.environ.copy()
     env["MEGA_DB_PATH"]=str(DB)
     env["DASHBOARD_OUTPUT"]=str(EXPORT)
@@ -159,13 +163,14 @@ def main():
     first=max(1,int(os.getenv("START_ROW","11")))
     batch_count=max(1,int(os.getenv("BATCH_COUNT","19")))
     batch_size=max(1,min(10,int(os.getenv("BATCH_SIZE","10"))))
-    last=min(len(rows),first+batch_count*batch_size-1)
+    last=min(len(rows),int(os.getenv("END_ROW", str(first+batch_count*batch_size-1))))
     if first>len(rows): raise SystemExit(f"start_row {first} exceeds Credentials rows {len(rows)}.")
     total=last-first+1
     interval_min=max(0,int(os.getenv("POST_INTERVAL_MIN","7")))
     interval_max=max(interval_min,int(os.getenv("POST_INTERVAL_MAX","15")))
     attempted=successful=skipped=failed=completed=0
-    print(f"Single MEGA-backed runner: Credentials rows {first}-{last} ({total} rows).")
+    mode = "parallel isolated batch" if os.getenv("PARALLEL_BATCH_MODE") == "1" else "single MEGA-backed runner"
+    print(f"{mode}: Credentials rows {first}-{last} ({total} rows).")
     checkpoint("starting",total,0,0,0,0,0,message="Database restored from MEGA; posting run initialized.")
     for rowno in range(first,last+1):
         db=load(); creds=table(db,"Credentials"); row=creds["rows"][rowno-1]
