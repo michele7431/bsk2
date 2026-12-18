@@ -33,7 +33,7 @@ jobs:
           scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
           if not scripts:
               raise SystemExit("No inline dashboard script found")
-          Path("/tmp/dashboard.js").write_text("\\n".join(scripts), encoding="utf-8")
+          Path("/tmp/dashboard.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/dashboard.js
       # D1 schema was applied and verified directly in the target database.
