@@ -90,22 +90,42 @@ def rclone(*args):
     cmd += list(args)
     subprocess.run(cmd,check=True)
 
-def checkpoint(status,total,completed,attempted,successful,skipped,failed,
-               current_row="",handle="",message=""):
-    put_progress(status,total,completed,attempted,successful,skipped,failed,
-                 current_row,handle,message)
+def sync_checkpoint(status):
     env=os.environ.copy()
     env["MEGA_DB_PATH"]=str(DB)
     env["DASHBOARD_OUTPUT"]=str(EXPORT)
     env["GITHUB_RUN_STATUS"]=status
     subprocess.run([sys.executable,"dashboard_export.py"],env=env,check=True)
-    # MEGA is the canonical database. Persist the DB, public dashboard snapshot,
-    # and encrypted sessions before publishing the dashboard checkpoint.
+    # MEGA is canonical. Persist the DB, public dashboard snapshot and sessions
+    # before publishing the dashboard checkpoint to the public read-only feed.
     rclone("copyto",str(DB),f"{REMOTE}:{FOLDER}/database.json")
     rclone("copyto",str(EXPORT),f"{REMOTE}:{FOLDER}/dashboard-data.json")
     SESSIONS.mkdir(parents=True,exist_ok=True)
     rclone("copy",str(SESSIONS),f"{REMOTE}:{FOLDER}/sessions")
     publish_dashboard()
+
+def checkpoint(status,total,completed,attempted,successful,skipped,failed,
+               current_row="",handle="",message=""):
+    put_progress(status,total,completed,attempted,successful,skipped,failed,
+                 current_row,handle,message)
+    sync_checkpoint(status)
+
+def checkpoint_current(message):
+    db=load()
+    t=table(db,"PostingProgress")
+    if not t or not t.get("rows"): return
+    ix={str(h).casefold():i for i,h in enumerate(t.get("headers",[]))}
+    run_i=ix.get("run id")
+    row=next((r for r in reversed(t["rows"])
+              if run_i is not None and len(r)>run_i and str(r[run_i])==RUN_ID),None)
+    if row is None: return
+    while len(row)<len(t["headers"]): row.append("")
+    for key,value in (("updated utc",now()),("message",message)):
+        if key in ix: row[ix[key]]=value
+    save_db(db)
+    status_i=ix.get("status")
+    status=str(row[status_i]) if status_i is not None and status_i<len(row) else "running"
+    sync_checkpoint(status)
 
 def publish_dashboard():
     # The Vercel dashboard polls this public, credential-free JSON file.
@@ -163,6 +183,8 @@ def main():
             print(f"Waiting {delay}s before @{handle}")
             time.sleep(delay)
         print(f"Processing Credentials row {rowno}: @{handle}")
+        checkpoint("running",total,completed,attempted,successful,skipped,failed,
+                   rowno,handle,f"Starting @{handle}")
         env=os.environ.copy(); env["ACCOUNT_ROW"]=str(rowno)
         result=subprocess.run([sys.executable,"-u",POSTER,"--once"],env=env)
         attempted+=1; completed+=1
