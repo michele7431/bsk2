@@ -22,6 +22,10 @@ The workflow uses the existing JSON database as the source of truth. It delibera
 
 Your uploaded database format is supported: `schemaVersion` plus `tables`, with headers and row arrays. Auxiliary tables are retained during normalization.
 
+## Dashboard storage
+
+The dashboard API uses the existing Cloudflare KV namespace as a snapshot/cache layer for the MEGA JSON database. The Worker does not write to D1. Posting runs merge their isolated results into MEGA and then publish the merged tables to KV. Dashboard edits save to KV immediately and are serialized back to MEGA through the dashboard-save workflow; the workflow keeps a pre-change MEGA backup. The former D1 database is left intact but is no longer bound to the Worker.
+
 ## GitHub repository secrets
 
 Open **Settings → Secrets and variables → Actions** and create:
