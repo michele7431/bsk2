@@ -132,6 +132,7 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
         write(folder / "database.json", snapshot)
         write(folder / "linkplan_allocations.json", allowed)
+        write(folder / "batch.json", {"batch": batch_id, "start_row": first, "end_row": last})
         batch_sessions = folder / "sessions"
         batch_sessions.mkdir(exist_ok=True)
         for row_num in range(first, last + 1):
