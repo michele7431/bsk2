@@ -1,0 +1,104 @@
+name: Bluesky Poster (Cloudflare D1)
+on:
+  workflow_dispatch:
+    inputs:
+      account_rows:
+        description: "Credentials data row numbers, comma-separated (blank = all enabled accounts)"
+        required: false
+        default: ""
+      post_interval_min:
+        description: "Minimum delay between accounts (seconds)"
+        required: true
+        type: number
+        default: 7
+      post_interval_max:
+        description: "Maximum delay between accounts (seconds)"
+        required: true
+        type: number
+        default: 15
+permissions:
+  contents: read
+concurrency:
+  group: bluesky-poster-d1-posting
+  cancel-in-progress: false
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install poster dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Install rclone for MEGA media and sessions
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+      - name: Configure secrets and storage endpoints
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+          POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+          ACCOUNT_ROWS: ${{ inputs.account_rows }}
+          POST_INTERVAL_MIN: ${{ inputs.post_interval_min }}
+          POST_INTERVAL_MAX: ${{ inputs.post_interval_max }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF"
+          test -n "$POSTER_API_KEY"
+          test -n "$SESSION_ENCRYPTION_KEY"
+          printf '%s\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+          chmod 600 "$RUNNER_TEMP/rclone.conf"
+          echo "RCLONE_CONFIG_PATH=$RUNNER_TEMP/rclone.conf" >> "$GITHUB_ENV"
+          echo "RCLONE_REMOTE_NAME=mega1" >> "$GITHUB_ENV"
+          echo "POSTER_API_URL=$POSTER_API_URL" >> "$GITHUB_ENV"
+          echo "POSTER_API_KEY=$POSTER_API_KEY" >> "$GITHUB_ENV"
+          echo "SESSION_ENCRYPTION_KEY=$SESSION_ENCRYPTION_KEY" >> "$GITHUB_ENV"
+          echo "POST_INTERVAL_MIN=$POST_INTERVAL_MIN" >> "$GITHUB_ENV"
+          echo "POST_INTERVAL_MAX=$POST_INTERVAL_MAX" >> "$GITHUB_ENV"
+          echo "ACCOUNT_ROWS=$ACCOUNT_ROWS" >> "$GITHUB_ENV"
+      - name: Generate D1-backed poster
+        run: python poster_migrate_d1.py
+      - name: Run selected accounts sequentially
+        env:
+          ACCOUNT_ROWS: ${{ inputs.account_rows }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re, subprocess, sys
+          raw=os.getenv("ACCOUNT_ROWS","").strip()
+          if raw:
+              rows=[]
+              for part in raw.split(","):
+                  if not re.fullmatch(r"\d+",part.strip()) or int(part)<1:
+                      raise SystemExit(f"Invalid account row: {part}")
+                  rows.append(int(part))
+              rows=list(dict.fromkeys(rows))
+          else:
+              import requests
+              u=os.environ["POSTER_API_URL"].rstrip("/")+"/api/sheets/values:get"
+              r=requests.get(u,params={"range":"'Credentials'!A:ZZ"},headers={"X-API-Key":os.environ["POSTER_API_KEY"]},timeout=90)
+              r.raise_for_status()
+              values=r.json().get("values",[])
+              if not values: raise SystemExit("Credentials table is empty.")
+              headers={str(x).strip().lower():i for i,x in enumerate(values[0])}
+              hi=headers.get("bsky_handle")
+              si=headers.get("account_status")
+              if hi is None: raise SystemExit("Credentials table missing BSKY_HANDLE.")
+              rows=[]
+              for i,row in enumerate(values[1:],start=1):
+                  handle=str(row[hi] if hi<len(row) else "").strip()
+                  status=str(row[si] if si is not None and si<len(row) else "").lower()
+                  if handle and not any(x in status for x in ("banned","suspended","taken down","auth failed","disabled","paused")):
+                      rows.append(i)
+          print("Rows to process:",rows)
+          failed=[]
+          for row in rows:
+              env=os.environ.copy();env["ACCOUNT_ROW"]=str(row)
+              print(f"\n===== Processing Credentials data row {row} =====",flush=True)
+              result=subprocess.run([sys.executable,"-u","bsky_poster_d1.py","--once"],env=env)
+              if result.returncode: failed.append((row,result.returncode))
+          if failed: raise SystemExit("Failed account rows: "+", ".join(f"{r} (exit {c})" for r,c in failed))
+          PY
