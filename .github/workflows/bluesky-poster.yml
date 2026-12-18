@@ -72,7 +72,7 @@ jobs:
       POST_INTERVAL_MIN: ${{ inputs.post_interval_min || 7 }}
       POST_INTERVAL_MAX: ${{ inputs.post_interval_max || 15 }}
       SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
-      RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
+      RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
       MEGA_DB_PATH: database.json
       MEGA_SESSION_DIR: sessions
       GITHUB_RUN_STATUS: in_progress
