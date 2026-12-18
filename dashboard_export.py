@@ -176,7 +176,7 @@ def main() -> None:
         if status.casefold() not in ("posted", "published", "success", "complete", "done"):
             continue
         posted_plan_items.append({
-            "file": str(get(rec, "File Name") or get(rec, "Filename") or get(rec, "File")),
+            "file": str(get(rec, "File Name") or get(rec, "Image Filename") or get(rec, "Filename") or get(rec, "File")),
             "caption": str(get(rec, "Caption")),
             "handle": handle(get(rec, "BSKY_HANDLE") or get(rec, "Handle")),
             "postedAt": stamp(get(rec, "Posted At") or get(rec, "Timestamp UTC") or get(rec, "Posted UTC")),
