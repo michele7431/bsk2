@@ -121,7 +121,29 @@ export default {async fetch(req,env){
   }
   if(p==="/api/admin/row"&&req.method==="POST"){const b=await req.json(),name=String(b.table||"");if(!name)return err("Missing table name");const t=await getTable(env,name),rows=toRows(t);rows.push({row_num:rows.length+2,data:Array.isArray(b.data)?b.data:[]});await saveTable(env,name,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({row_num:rows[rows.length-1].row_num,megaSync:sync},201);}
   if(p==="/api/admin/row"&&req.method==="PUT"){const b=await req.json(),t=await getTable(env,b.table),rows=toRows(t),hit=rows.find(x=>x.row_num===Number(b.row_num));if(!hit)return err("Row not found",404);hit.data=Array.isArray(b.data)?b.data:[];await saveTable(env,b.table,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({ok:true,megaSync:sync});}
-  if(p==="/api/admin/row"&&req.method==="DELETE"){const b=await req.json(),t=await getTable(env,b.table),rows=toRows(t);if(!rows.some(x=>x.row_num===Number(b.row_num)))return err("Row not found",404);rows.splice(rows.findIndex(x=>x.row_num===Number(b.row_num)),1);await saveTable(env,b.table,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({ok:true,megaSync:sync});}
+  if(p==="/api/admin/row"&&req.method==="DELETE"){
+   const b=await req.json(),name=String(b.table||""),t=await getTable(env,name),rows=toRows(t),index=rows.findIndex(x=>x.row_num===Number(b.row_num));
+   if(index<0)return err("Row not found",404);
+   let removedHandle="";
+   if(name.toLowerCase()==="credentials"){
+    const hi=t.headers.findIndex(x=>String(x).trim().toLowerCase()==="bsky_handle");
+    removedHandle=String(hi>=0?rows[index].data[hi]||"":"").trim().replace(/^@/,"").toLowerCase();
+   }
+   rows.splice(index,1);
+   await saveTable(env,name,{headers:t.headers,rows:rows.map(x=>x.data)});
+   const cleaned={Report:0,PostAnalytics:0};
+   if(removedHandle){
+    for(const tableName of ["Report","PostAnalytics"]){
+     const rt=await getTable(env,tableName),ri=rt.headers.findIndex(x=>String(x).trim().toLowerCase()==="handle");
+     if(ri<0)continue;
+     const kept=rt.rows.filter(row=>String(row[ri]||"").trim().replace(/^@/,"").toLowerCase()!==removedHandle);
+     cleaned[tableName]=rt.rows.length-kept.length;
+     if(cleaned[tableName])await saveTable(env,tableName,{headers:rt.headers,rows:kept});
+    }
+   }
+   const sync=await dispatchMegaSync(env);
+   return json({ok:true,deletedAccount:removedHandle||null,deletedReports:cleaned.Report,deletedPostAnalytics:cleaned.PostAnalytics,megaSync:sync});
+  }
   if(p==="/api/admin/replace-table"&&req.method==="POST"){const b=await req.json();if(!b.table||!Array.isArray(b.rows))return err("Invalid replacement table");const t=await getTable(env,b.table);await saveTable(env,b.table,{headers:t.headers,rows:b.rows});const sync=await dispatchMegaSync(env);return json({rows:b.rows.length,megaSync:sync});}
   if(p==="/api/admin/export"&&req.method==="GET"){const tables=await allTables(env),tableVersions=await getDirty(env);return json({schemaVersion:1,tables,tableVersions,exportedAt:new Date().toISOString(),storage:"cloudflare-kv"});}
   if(p==="/api/admin/mark-synced"&&req.method==="POST"){const b=await req.json(),versions=b?.tableVersions||{},dirty=await getDirty(env);let cleared=0;for(const [n,v] of Object.entries(versions)){if(dirty[n]===v){await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}}const remaining=await getDirty(env);return json({ok:true,cleared,remaining:Object.keys(remaining).length});}
