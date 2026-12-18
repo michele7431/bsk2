@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T12:43:10.981166+00:00",
+  "generatedAt": "2026-12-18T12:43:38.953512+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -853,11 +853,11 @@
       "status": "OK"
     },
     {
-      "timestamp": "2026-12-17 07:23 UTC",
+      "timestamp": "2026-12-18 12:43 UTC",
       "handle": "judyeasterling.bsky.social",
       "followers": 4,
       "gained": 0,
-      "topPost": "1) #carflash #cocksincars #smallpenis #tinytuesday #unhung (1) | 2) Would you eat my ass? 💖 Join my private show 😘 https://mylu… (0)",
+      "topPost": "1) Just a girl you'll never forget 💖 Full nude content here 😘 … (1) | 2) #carflash #cocksincars #smallpenis #tinytuesday #unhung (1)",
       "engagement": 1,
       "status": "OK"
     },
@@ -2841,6 +2841,15 @@
     }
   ],
   "accountHistory": [
+    {
+      "timestamp": "2026-12-18 12:43 UTC",
+      "handle": "judyeasterling.bsky.social",
+      "followers": 4,
+      "gained": 0,
+      "topPost": "1) Just a girl you'll never forget 💖 Full nude content here 😘 … (1) | 2) #carflash #cocksincars #smallpenis #tinytuesday #unhung (1)",
+      "engagement": 1,
+      "status": "OK"
+    },
     {
       "timestamp": "2026-12-17 13:37 UTC",
       "handle": "inagoetz.bsky.social",
@@ -15426,6 +15435,74 @@
   ],
   "posts": [
     {
+      "snapshotAt": "2026-12-18 12:43 UTC",
+      "handle": "judyeasterling.bsky.social",
+      "followers": 4,
+      "uri": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4wm7ai5rg2p",
+      "url": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4wm7ai5rg2p",
+      "createdAt": "2026-12-18T08:46:14.302594+00:00",
+      "caption": "Just a girl you'll never forget\n\n💖 Full nude content here 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:43 UTC",
+      "handle": "judyeasterling.bsky.social",
+      "followers": 4,
+      "uri": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4wau3do3b2h",
+      "url": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4wau3do3b2h",
+      "createdAt": "2026-12-18T05:23:08.666905+00:00",
+      "caption": "\n\n💖 Join my private show 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:43 UTC",
+      "handle": "judyeasterling.bsky.social",
+      "followers": 4,
+      "uri": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4v5a6vp6f26",
+      "url": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4v5a6vp6f26",
+      "createdAt": "2026-12-17T18:45:40.320290+00:00",
+      "caption": "\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:43 UTC",
+      "handle": "judyeasterling.bsky.social",
+      "followers": 4,
+      "uri": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4upeybvzy2i",
+      "url": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4upeybvzy2i",
+      "createdAt": "2026-12-17T14:37:48.774838+00:00",
+      "caption": "Cat girl ~ free onlyfans in bio\n\n💖 Private nude live 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
       "snapshotAt": "2026-12-17 13:23 UTC",
       "handle": "janegraves00.bsky.social",
       "followers": 1,
@@ -15434,6 +15511,23 @@
       "createdAt": "2026-12-17T13:22:28.747384+00:00",
       "caption": "I was hoping you'd stop by\n\n#autumn #boobs #fall #hardnips #naked #nakedinnature #nakedoutdoor #naturalbody #nipplefetish #nipples #nsfw #nudity #outdoornudes #realnsfw #sensual",
       "hashtags": "#autumn #boobs #fall #hardnips #naked #nakedinnature #nakedoutdoor #naturalbody #nipplefetish #nipples #nsfw #nudity #outdoornudes #realnsfw #sensual",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:43 UTC",
+      "handle": "judyeasterling.bsky.social",
+      "followers": 4,
+      "uri": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4ukwyiqz32r",
+      "url": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4ukwyiqz32r",
+      "createdAt": "2026-12-17T13:18:24.298672+00:00",
+      "caption": "Would you like to see that in real? :P\n\n💖 Enter private cam 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
       "likes": 0,
       "replies": 0,
       "reposts": 0,
@@ -46048,6 +46142,86 @@
       "Quotes": 0,
       "Engagement": 1,
       "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:43 UTC",
+      "Handle": "judyeasterling.bsky.social",
+      "Followers at snapshot": 4,
+      "Post URI": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4wm7ai5rg2p",
+      "Post URL": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4wm7ai5rg2p",
+      "Post created UTC": "2026-12-18T08:46:14.302594+00:00",
+      "Full caption": "Just a girl you'll never forget\n\n💖 Full nude content here 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:43 UTC",
+      "Handle": "judyeasterling.bsky.social",
+      "Followers at snapshot": 4,
+      "Post URI": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4wau3do3b2h",
+      "Post URL": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4wau3do3b2h",
+      "Post created UTC": "2026-12-18T05:23:08.666905+00:00",
+      "Full caption": "\n\n💖 Join my private show 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:43 UTC",
+      "Handle": "judyeasterling.bsky.social",
+      "Followers at snapshot": 4,
+      "Post URI": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4v5a6vp6f26",
+      "Post URL": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4v5a6vp6f26",
+      "Post created UTC": "2026-12-17T18:45:40.320290+00:00",
+      "Full caption": "\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:43 UTC",
+      "Handle": "judyeasterling.bsky.social",
+      "Followers at snapshot": 4,
+      "Post URI": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4upeybvzy2i",
+      "Post URL": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4upeybvzy2i",
+      "Post created UTC": "2026-12-17T14:37:48.774838+00:00",
+      "Full caption": "Cat girl ~ free onlyfans in bio\n\n💖 Private nude live 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:43 UTC",
+      "Handle": "judyeasterling.bsky.social",
+      "Followers at snapshot": 4,
+      "Post URI": "at://did:plc:36yvqqkrzwibgaitmzoqdqcr/app.bsky.feed.post/3n4ukwyiqz32r",
+      "Post URL": "https://bsky.app/profile/judyeasterling.bsky.social/post/3n4ukwyiqz32r",
+      "Post created UTC": "2026-12-17T13:18:24.298672+00:00",
+      "Full caption": "Would you like to see that in real? :P\n\n💖 Enter private cam 😘 https://mylust-two.vercel.app/7524rv\n\n#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Hashtags": "#carflash #cocksincars #smallpenis #tinytuesday #unhung",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
     }
   ],
   "batchHistory": [
@@ -46057,7 +46231,7 @@
       "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
       "repository": "michele7431/bsk2",
       "sha": "13358c71cc54bf52c6724d5adde967d97bbbc24e",
-      "updatedAt": "2026-12-18T12:43:10.981132+00:00",
+      "updatedAt": "2026-12-18T12:43:38.953476+00:00",
       "status": "running",
       "url": "https://github.com/michele7431/bsk2/actions/runs/50297455433"
     },
@@ -46186,7 +46360,7 @@
     "runId": "50297455433",
     "status": "running",
     "startedAt": "2026-12-18T12:43:02.112846+00:00",
-    "updatedAt": "2026-12-18T12:43:10.531432+00:00",
+    "updatedAt": "2026-12-18T12:43:38.189915+00:00",
     "total": 180,
     "completed": 0,
     "attempted": 0,
@@ -46195,7 +46369,7 @@
     "failed": 0,
     "currentRow": "11",
     "currentHandle": "judyeasterling.bsky.social",
-    "message": "Starting @judyeasterling.bsky.social"
+    "message": "Posted LinkPlan URL: https://mylust-two.vercel.app/kw4584"
   },
   "planSummary": {
     "postPlan": {
@@ -46207,10 +46381,10 @@
     },
     "linkPlan": {
       "total": 2020,
-      "posted": 1039,
+      "posted": 1040,
       "failed": 0,
       "inProgress": 0,
-      "pending": 981
+      "pending": 980
     },
     "media": {
       "images": 0,
@@ -46218,7 +46392,15 @@
       "other": 0
     }
   },
-  "postingEvents": [],
+  "postingEvents": [
+    {
+      "timestamp": "2026-12-18T12:43:38.496058+00:00",
+      "row": "11",
+      "handle": "judyeasterling.bsky.social",
+      "result": "post",
+      "message": "Posted LinkPlan URL: https://mylust-two.vercel.app/kw4584"
+    }
+  ],
   "postedPlanItems": [
     {
       "file": "doublemediocrewaterbuck.mp4",
