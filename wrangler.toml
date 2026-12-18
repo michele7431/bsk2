@@ -3,11 +3,6 @@ account_id = "c6cc692d0526756901635622c2d479f3"
 main = "worker.js"
 compatibility_date = "2026-12-18"
 
-[[d1_databases]]
-binding = "DB"
-database_name = "bluesky-poster-db"
-database_id = "85384740-8e4a-46d2-92dd-176c132af373"
-migrations_dir = "migrations"
 
 [assets]
 directory = "./public"
