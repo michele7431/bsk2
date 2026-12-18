@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T12:48:14.568206+00:00",
+  "generatedAt": "2026-12-18T13:01:48.935015+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -1645,12 +1645,12 @@
       "status": "OK"
     },
     {
-      "timestamp": "2026-12-17 07:25 UTC",
+      "timestamp": "2026-12-18 12:48 UTC",
       "handle": "sherrymartinez.bsky.social",
-      "followers": 6,
-      "gained": 0,
-      "topPost": "1) 💖 Chat with me live 😘 https://mylust-two.vercel.app/th9212 … (0) | 2) Vore 💖 See me completely nude 😘 https://mylust-two.vercel.a… (0)",
-      "engagement": 0,
+      "followers": 7,
+      "gained": 1,
+      "topPost": "1) 💖 Start 1-on-1 chat 😘 https://mylust-two.vercel.app/th9212 … (1) | 2) Sweet, mysterious, and waiting for you #chubby #curvy #flas… (0)",
+      "engagement": 1,
       "status": "OK"
     },
     {
@@ -2841,6 +2841,15 @@
     }
   ],
   "accountHistory": [
+    {
+      "timestamp": "2026-12-18 12:48 UTC",
+      "handle": "sherrymartinez.bsky.social",
+      "followers": 7,
+      "gained": 1,
+      "topPost": "1) 💖 Start 1-on-1 chat 😘 https://mylust-two.vercel.app/th9212 … (1) | 2) Sweet, mysterious, and waiting for you #chubby #curvy #flas… (0)",
+      "engagement": 1,
+      "status": "OK"
+    },
     {
       "timestamp": "2026-12-18 12:47 UTC",
       "handle": "avalegrand.bsky.social",
@@ -15471,6 +15480,23 @@
   ],
   "posts": [
     {
+      "snapshotAt": "2026-12-18 12:48 UTC",
+      "handle": "sherrymartinez.bsky.social",
+      "followers": 7,
+      "uri": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4wmedwaef22",
+      "url": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4wmedwaef22",
+      "createdAt": "2026-12-18T08:49:05.681791+00:00",
+      "caption": "Sweet, mysterious, and waiting for you\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 1
+    },
+    {
       "snapshotAt": "2026-12-18 12:47 UTC",
       "handle": "avalegrand.bsky.social",
       "followers": 3,
@@ -15554,6 +15580,23 @@
       "engagement": 1,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:48 UTC",
+      "handle": "sherrymartinez.bsky.social",
+      "followers": 7,
+      "uri": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4wb2ndsns2r",
+      "url": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4wb2ndsns2r",
+      "createdAt": "2026-12-18T05:26:48.872414+00:00",
+      "caption": "Would you eat my ass?\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-18 12:47 UTC",
@@ -15641,6 +15684,23 @@
       "followerGained": 0
     },
     {
+      "snapshotAt": "2026-12-18 12:48 UTC",
+      "handle": "sherrymartinez.bsky.social",
+      "followers": 7,
+      "uri": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4v5flljxh2c",
+      "url": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4v5flljxh2c",
+      "createdAt": "2026-12-17T18:48:41.389561+00:00",
+      "caption": "Sweet, mysterious, and waiting for you\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 1
+    },
+    {
       "snapshotAt": "2026-12-18 12:47 UTC",
       "handle": "avalegrand.bsky.social",
       "followers": 3,
@@ -15724,6 +15784,23 @@
       "engagement": 1,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:48 UTC",
+      "handle": "sherrymartinez.bsky.social",
+      "followers": 7,
+      "uri": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4upi2sqny2i",
+      "url": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4upi2sqny2i",
+      "createdAt": "2026-12-17T14:39:32.087388+00:00",
+      "caption": "\n\n💖 Start 1-on-1 chat 😘 https://mylust-two.vercel.app/th9212\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
+      "saves": null,
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-18 12:47 UTC",
@@ -15826,6 +15903,23 @@
       "engagement": 0,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:48 UTC",
+      "handle": "sherrymartinez.bsky.social",
+      "followers": 7,
+      "uri": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4ul2we4yo2v",
+      "url": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4ul2we4yo2v",
+      "createdAt": "2026-12-17T13:20:36.268201+00:00",
+      "caption": "Can I suck you until I taste your cum\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-18 12:47 UTC",
@@ -22200,7 +22294,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 0
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-17 13:21 UTC",
@@ -23713,7 +23807,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 0
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-17 13:19 UTC",
@@ -25328,7 +25422,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 0
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-17 13:18 UTC",
@@ -26416,7 +26510,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 0
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-17 13:21 UTC",
@@ -28286,7 +28380,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 0
+      "followerGained": 1
     },
     {
       "snapshotAt": "2026-12-17 13:19 UTC",
@@ -46918,9 +47012,99 @@
       "Quotes": 0,
       "Engagement": 0,
       "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:48 UTC",
+      "Handle": "sherrymartinez.bsky.social",
+      "Followers at snapshot": 7,
+      "Post URI": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4wmedwaef22",
+      "Post URL": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4wmedwaef22",
+      "Post created UTC": "2026-12-18T08:49:05.681791+00:00",
+      "Full caption": "Sweet, mysterious, and waiting for you\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:48 UTC",
+      "Handle": "sherrymartinez.bsky.social",
+      "Followers at snapshot": 7,
+      "Post URI": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4wb2ndsns2r",
+      "Post URL": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4wb2ndsns2r",
+      "Post created UTC": "2026-12-18T05:26:48.872414+00:00",
+      "Full caption": "Would you eat my ass?\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:48 UTC",
+      "Handle": "sherrymartinez.bsky.social",
+      "Followers at snapshot": 7,
+      "Post URI": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4v5flljxh2c",
+      "Post URL": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4v5flljxh2c",
+      "Post created UTC": "2026-12-17T18:48:41.389561+00:00",
+      "Full caption": "Sweet, mysterious, and waiting for you\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:48 UTC",
+      "Handle": "sherrymartinez.bsky.social",
+      "Followers at snapshot": 7,
+      "Post URI": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4upi2sqny2i",
+      "Post URL": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4upi2sqny2i",
+      "Post created UTC": "2026-12-17T14:39:32.087388+00:00",
+      "Full caption": "\n\n💖 Start 1-on-1 chat 😘 https://mylust-two.vercel.app/th9212\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:48 UTC",
+      "Handle": "sherrymartinez.bsky.social",
+      "Followers at snapshot": 7,
+      "Post URI": "at://did:plc:cgkwoketa4jhzda3umokmt57/app.bsky.feed.post/3n4ul2we4yo2v",
+      "Post URL": "https://bsky.app/profile/sherrymartinez.bsky.social/post/3n4ul2we4yo2v",
+      "Post created UTC": "2026-12-17T13:20:36.268201+00:00",
+      "Full caption": "Can I suck you until I taste your cum\n\n#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Hashtags": "#chubby #curvy #flashing #massivetits #thick #titsout #tummy",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
     }
   ],
   "batchHistory": [
+    {
+      "runId": "50300446249",
+      "runNumber": "122",
+      "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
+      "repository": "michele7431/bsk2",
+      "sha": "9cf1338f8fb5f0e0de59981aba40719b356dd4c7",
+      "updatedAt": "2026-12-18T13:01:48.934979+00:00",
+      "status": "starting",
+      "url": "https://github.com/michele7431/bsk2/actions/runs/50300446249"
+    },
     {
       "runId": "50297455433",
       "runNumber": "121",
@@ -47053,27 +47237,27 @@
     }
   ],
   "runProgress": {
-    "runId": "50297455433",
-    "status": "running",
-    "startedAt": "2026-12-18T12:43:02.112846+00:00",
-    "updatedAt": "2026-12-18T12:48:14.111850+00:00",
-    "total": 180,
-    "completed": 5,
-    "attempted": 5,
-    "successful": 5,
+    "runId": "50300446249",
+    "status": "starting",
+    "startedAt": "2026-12-18T13:01:48.205372+00:00",
+    "updatedAt": "2026-12-18T13:01:48.435641+00:00",
+    "total": 190,
+    "completed": 0,
+    "attempted": 0,
+    "successful": 0,
     "skipped": 0,
     "failed": 0,
-    "currentRow": "16",
-    "currentHandle": "sherrymartinez.bsky.social",
-    "message": "Starting @sherrymartinez.bsky.social"
+    "currentRow": "",
+    "currentHandle": "",
+    "message": "Database restored from MEGA; posting run initialized."
   },
   "planSummary": {
     "postPlan": {
       "total": 12213,
-      "posted": 1151,
+      "posted": 1152,
       "failed": 0,
       "inProgress": 0,
-      "pending": 11062
+      "pending": 11061
     },
     "linkPlan": {
       "total": 2020,
@@ -47089,6 +47273,13 @@
     }
   },
   "postingEvents": [
+    {
+      "timestamp": "2026-12-18T12:48:44.763112+00:00",
+      "row": "16",
+      "handle": "sherrymartinez.bsky.social",
+      "result": "post",
+      "message": "Posted media: pungentweedodo.mp4"
+    },
     {
       "timestamp": "2026-12-18T12:47:51.112847+00:00",
       "row": "15",
