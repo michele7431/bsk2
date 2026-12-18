@@ -76,7 +76,7 @@ function refreshBulkPreview(){
  if(a.unknown.length)notes.push('Unknown columns: '+a.unknown.join(', '));
  if(a.extra)notes.push(a.extra+' extra cells ignored');
  if(a.openQuote)notes.push('Unclosed quote — fix before import');
- $('bulkSummary').textContent=$('bulkText').value.trim()?n+' new · '+u+' updates'+(notes.length?' · '+notes.join(' · ')):'No rows ready yet.';
+ $('bulkSummary').textContent=$('bulkText').value.trim()?n+' new · '+u+' updates'+(notes.length?' · '+notes.join(' · '):''):'No rows ready yet.';
  $('bulkRun').disabled=a.openQuote||(!n&&!u);
  const preview=[...a.add,...a.update].slice(0,5);
  $('bulkPreview').classList.toggle('hidden',!preview.length);
