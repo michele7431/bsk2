@@ -44,8 +44,9 @@ const num=v=>Number(v||0).toLocaleString();
 const norm=v=>String(v||'').trim().toLowerCase();
 function toast(s){$('toast').textContent=s;$('toast').classList.remove('hidden');setTimeout(()=> $('toast').classList.add('hidden'),2800)}
 async function api(path,method='GET',body){const apiBase='https://bluesky-poster-api.bsk2-poster.workers.dev';const r=await fetch(apiBase+path,{method,headers:{'X-API-Key':key,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||('HTTP '+r.status));return j}
-async function table(name){if(cache[name])return cache[name];cache[name]=await api('/api/admin/table?name='+encodeURIComponent(name));return cache[name]}
-async function reload(){cache={};await renderView();$('status').textContent='Live · '+new Date().toLocaleTimeString()}
+async function table(name){if(cache[name])return cache[name];const pending=api('/api/admin/table?name='+encodeURIComponent(name));cache[name]=pending;try{const data=await pending;if(!data||!Array.isArray(data.headers)||!Array.isArray(data.rows))throw Error('Invalid table response for '+name+'; the API returned no headers or rows. Check the Worker database sync.');if(cache[name]===pending)cache[name]=data;return data}catch(e){if(cache[name]===pending)delete cache[name];throw e}}
+let reloadPromise=null;
+async function reload(){if(reloadPromise)return reloadPromise;reloadPromise=(async()=>{cache={};await renderView();$('status').textContent='Live · '+new Date().toLocaleTimeString()})();try{return await reloadPromise}finally{reloadPromise=null}}
 function rows(name){return cache[name]?.rows||[]}
 function statusClass(v){const s=norm(v);return /posted|active|success|complete|enabled/.test(s)?'good':/fail|error|banned|suspend|disabled/.test(s)?'bad':/pending|queue|processing|retry|hold/.test(s)?'warn':''}
 function cell(v){const s=String(v??'');if(/^(https?:\/\/)/i.test(s))return '<a href="'+esc(s)+'" target="_blank" rel="noopener">Open link</a>';return esc(s.length>220?s.slice(0,220)+'…':s)}
