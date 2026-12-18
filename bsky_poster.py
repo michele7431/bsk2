@@ -2116,6 +2116,17 @@ def find_plan_entry(plan, filename):
     )
 
 
+def _live_dashboard_checkpoint(message):
+    """Publish a safe dashboard snapshot after an individual media post."""
+    try:
+        from run_mega_posting import checkpoint_current
+        checkpoint_current(message)
+    except Exception as exc:
+        # Posting must not fail just because the optional live dashboard feed
+        # is temporarily unavailable; the parent runner still checkpoints the account.
+        print(f"WARNING: live dashboard checkpoint failed: {exc}")
+
+
 def mark_posted(filename, row_number, retries=3):
     global _post_plan_cache
     if _post_plan_status_col_idx is None:
@@ -2134,6 +2145,7 @@ def mark_posted(filename, row_number, retries=3):
                         if entry["row"] == row_number:
                             entry["status"] = POSTED_STATUS_VALUE
             print(f"Marked '{filename}' row {row_number} as posted.")
+            _live_dashboard_checkpoint(f"Posted media: {filename}")
             return
         except Exception as exc:
             if attempt < retries:
@@ -2162,6 +2174,7 @@ def mark_post_uncertain(filename, row_number):
                 if entry.get("row") == row_number:
                     entry["status"] = status
     print(f"Marked '{filename}' row {row_number} as {status}; automatic retry is blocked pending reconciliation.")
+    _live_dashboard_checkpoint(f"Uncertain publish: {filename} ({status})")
 
 
 def _is_ambiguous_publish_timeout(exc):
@@ -2259,6 +2272,7 @@ def mark_url_posted(entry):
     tab_name = get_link_plan_tab_name()
     rng = qrange(tab_name, f"{col_letter(entry['status_col'])}{entry['row']}")
     sheets_update(rng, [[POSTED_STATUS_VALUE]])
+    _live_dashboard_checkpoint(f"Posted LinkPlan URL: {entry.get('url', '')}")
 
 
 def release_url_claim(entry):
