@@ -56,7 +56,7 @@ def put_progress(status, total, completed, attempted, successful, skipped, faile
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(db, stream, ensure_ascii=False, indent=2)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(tmp, DB)
