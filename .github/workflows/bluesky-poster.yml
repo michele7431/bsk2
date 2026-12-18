@@ -173,7 +173,7 @@ jobs:
           if not ids: raise SystemExit("No account batches were created.")
           print("value="+json.dumps({"batch":ids},separators=(",",":")))
           print("count="+str(len(ids)))
-          print("Prepared batches:",len(ids))
+          print("Prepared batches:",len(ids), file=__import__("sys").stderr)
           PY
       - uses: actions/upload-artifact@v4
         with:
