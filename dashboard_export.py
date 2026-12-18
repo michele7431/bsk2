@@ -156,6 +156,33 @@ def main() -> None:
         "message": str(get(latest_progress, "Message")),
     }
 
+    def plan_counts(name: str) -> dict[str, int]:
+        headers, rows = get_table(db, name)
+        records = objects(headers, rows)
+        statuses = [str(get(r, "Status")).strip().casefold() for r in records]
+        posted = sum(1 for s in statuses if s in ("posted", "published", "success", "complete", "done"))
+        failed = sum(1 for s in statuses if "fail" in s or "error" in s)
+        processing = sum(1 for s in statuses if any(x in s for x in ("claim", "process", "progress", "reserved", "queue")))
+        return {"total": len(records), "posted": posted, "failed": failed,
+                "inProgress": processing, "pending": max(0, len(records)-posted-failed-processing)}
+
+    post_plan_summary = plan_counts("PostPlan")
+    link_plan_summary = plan_counts("LinkPlan")
+    plan_headers, plan_rows = get_table(db, "PostPlan")
+    plan_records = objects(plan_headers, plan_rows)
+    media_summary = {"images": 0, "videos": 0, "other": 0}
+    for rec in plan_records:
+        filename = str(get(rec, "File Name") or get(rec, "Filename") or get(rec, "File") or "").strip()
+        if not filename:
+            continue
+        ext = filename.rsplit(".", 1)[-1].casefold() if "." in filename else ""
+        if ext in {"jpg","jpeg","png","gif","webp","heic","bmp","tif","tiff"}:
+            media_summary["images"] += 1
+        elif ext in {"mp4","mov","mkv","webm","avi","m4v","mpeg","mpg","3gp"}:
+            media_summary["videos"] += 1
+        else:
+            media_summary["other"] += 1
+
     previous_path = Path(os.getenv("PREVIOUS_DASHBOARD_JSON", "dashboard-data.previous.json"))
     previous = {}
     if previous_path.is_file():
@@ -178,7 +205,7 @@ def main() -> None:
         "limitations": {"saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."},
         "accounts": sorted(latest_accounts.values(), key=lambda x: x["handle"].casefold()),
         "credentialRows": credentials, "accountHistory": history, "posts": posts,
-        "postSnapshots": snapshot_rows, "batchHistory": batches[:200], "runProgress": run_progress,
+        "postSnapshots": snapshot_rows, "batchHistory": batches[:200], "runProgress": run_progress,\n        "planSummary": {"postPlan": post_plan_summary, "linkPlan": link_plan_summary, "media": media_summary},
         "deduplication": {"reportKey": "handle + report timestamp", "postKey": "post URI; latest snapshot retained"}}
     write_atomic(out_path, payload)
     print(f"Exported {out_path}: {len(payload['accounts'])} latest accounts, {len(history)} unique reports, {len(posts)} unique posts, {len(credentials)} credential rows")
