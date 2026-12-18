@@ -3,6 +3,9 @@ on:
   workflow_run:
     workflows: ["Deploy Bluesky Poster API (Cloudflare D1)"]
     types: [completed]
+  schedule:
+    # Retry incremental MEGA -> D1 sync shortly after Cloudflare's UTC daily quota reset.
+    - cron: "17 0 * * *"
   workflow_dispatch:
     inputs:
       confirm_import:
@@ -25,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm_import) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.confirm_import) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
