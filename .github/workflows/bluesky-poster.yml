@@ -71,7 +71,6 @@ jobs:
       MEDIA_REMOTE_BASE: ${{ inputs.media_remote_base }}
       MEGA_FOLDER: ${{ inputs.mega_folder }}
       START_ROW: ${{ inputs.start_row }}
-      END_ROW: ${{ inputs.start_row + inputs.batch_count * inputs.batch_size - 1 }}
       BATCH_SIZE: ${{ inputs.batch_size }}
       BATCH_COUNT: ${{ inputs.batch_count }}
       SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
@@ -163,6 +162,7 @@ jobs:
           rclone --config "$RCLONE_CONFIG_PATH" mkdir "$STATE_REMOTE:$MEGA_FOLDER/backups"
           rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/backups/database-$stamp.json"
       - name: Prepare isolated account batches
+        id: matrix
         run: |
           set -euo pipefail
           python prepare_parallel_batches.py
