@@ -102,6 +102,7 @@ jobs:
           set -euo pipefail
 
           python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
+          python poster_migrate_d1.py
 
           python -m py_compile \
             bsky_poster.py \
@@ -112,11 +113,17 @@ jobs:
             workflow_db.py \
             prepare_parallel_batches.py \
             prepare_parallel_proxies.py \
-            test_workflow_db.py
+            test_workflow_db.py \
+            d1_storage.py \
+            migrate_mega_to_d1.py \
+            poster_migrate_d1.py \
+            bsky_poster_d1.py
 
           ! grep -Eq 'google\.oauth2|googleapiclient' bsky_poster_mega.py
 
           python test_workflow_db.py
+          python -m unittest -v test_d1_storage.py
+          node --check worker.js
 
           python - <<'PY'
           import json
