@@ -106,3 +106,14 @@ jobs:
               if result.returncode: failed.append((row,result.returncode))
           if failed: raise SystemExit("Failed account rows: "+", ".join(f"{r} (exit {c})" for r,c in failed))
           PY
+      - name: Persist refreshed encrypted sessions to MEGA
+        if: always()
+        env:
+          RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
+        run: |
+          set -euo pipefail
+          if [ -d sessions ] && [ -f "$RCLONE_CONFIG_PATH" ]; then
+            rclone --config "$RCLONE_CONFIG_PATH" mkdir mega1:BlueskyPoster/sessions
+            rclone --config "$RCLONE_CONFIG_PATH" copy sessions mega1:BlueskyPoster/sessions
+            echo "Encrypted sessions synchronized to MEGA."
+          fi
