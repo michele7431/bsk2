@@ -12,3 +12,5 @@ migrations_dir = "migrations"
 [assets]
 directory = "./public"
 binding = "ASSETS"
+
+# Verified Cloudflare account pinned above; no account-id secret override.
