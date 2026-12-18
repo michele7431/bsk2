@@ -187,7 +187,7 @@ def main() -> None:
 
     media_summary = {"images": 0, "videos": 0, "other": 0}
     for rec in plan_records:
-        filename = str(get(rec, "File Name") or get(rec, "Filename") or get(rec, "File") or "").strip()
+        filename = str(get(rec, "File Name") or get(rec, "Image Filename") or get(rec, "Filename") or get(rec, "File") or "").strip()
         if not filename:
             continue
         ext = filename.rsplit(".", 1)[-1].casefold() if "." in filename else ""
