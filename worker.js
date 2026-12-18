@@ -3,12 +3,12 @@ const PREFIX="db:v1:table:";
 const META_KEY="db:v1:meta";
 const json=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const err=(m,s=400)=>json({error:m},s);
-function authorized(req,env){const got=req.headers.get("X-API-Key")||(req.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");return !!env.POSTER_API_KEY&&got===env.POSTER_API_KEY;}
+function authorized(req,env){const got=req.headers.get("X-API-Key")||(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");return !!env.POSTER_API_KEY&&got===env.POSTER_API_KEY;}
 function parseRange(range){
- const m=String(range||"").match(/^\\s*(?:'((?:[^']|'')+)'|([^!]+))!([^!]+)\\s*$/);if(!m)throw Error("Unsupported A1 range: "+range);
- const table=(m[1]||m[2]).replace(/''/g,"'").trim(),parts=m[3].replace(/\\$/g,"").split(":");
+ const m=String(range||"").match(/^\s*(?:'((?:[^']|'')+)'|([^!]+))!([^!]+)\s*$/);if(!m)throw Error("Unsupported A1 range: "+range);
+ const table=(m[1]||m[2]).replace(/''/g,"'").trim(),parts=m[3].replace(/\$/g,"").split(":");
  const cn=s=>{let n=0;for(const c of s.toUpperCase())n=n*26+c.charCodeAt(0)-64;return n;};
- const co=s=>{const z=s.match(/^([A-Za-z]*)(\\d*)$/);if(!z)throw Error("Bad A1 coordinate");return {c:z[1]?cn(z[1]):null,r:z[2]?Number(z[2]):null};};
+ const co=s=>{const z=s.match(/^([A-Za-z]*)(\d*)$/);if(!z)throw Error("Bad A1 coordinate");return {c:z[1]?cn(z[1]):null,r:z[2]?Number(z[2]):null};};
  const a=co(parts[0]),b=co(parts[1]||parts[0]);return {table,c1:a.c||1,r1:a.r||1,c2:b.c,r2:b.r};
 }
 const keyFor=n=>PREFIX+encodeURIComponent(String(n));
