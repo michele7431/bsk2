@@ -49,6 +49,9 @@ def main():
     creds = tables.get(creds_key, {}) if creds_key else {}
     creds_headers = [str(x).strip().upper() for x in creds.get("headers", [])]
     creds_rows = creds.get("rows", [])
+    end = min(end, len(creds_rows))
+    if start > end:
+        raise SystemExit(f"start_row {start} exceeds Credentials rows {len(creds_rows)}.")
     def cval(row, name):
         try:
             idx = creds_headers.index(name)
