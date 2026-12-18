@@ -161,6 +161,7 @@ jobs:
           if grep -Fxq "dashboard-data.json" "$RUNNER_TEMP/mega-root.txt"; then
             rclone --config "$RCLONE_CONFIG_PATH" copyto \
               "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json" dashboard-data.previous.json
+            cp dashboard-data.previous.json dashboard-data.json
             echo "Previous live dashboard history restored from MEGA."
           fi
           python workflow_db.py normalize database.json
@@ -223,11 +224,6 @@ jobs:
           python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
           python -m py_compile bsky_poster_mega.py run_mega_posting.py dashboard_export.py
 
-      - name: Process accounts sequentially and checkpoint MEGA + live dashboard after every account
-        env:
-          RCLONE_REMOTE_NAME: ${{ inputs.media_remote_base }}
-        run: python -u run_mega_posting.py
-
       - name: Deploy dashboard UI (one deployment; live data continues polling during future runs)
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -245,3 +241,9 @@ jobs:
           vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
           vercel build --prod --token "$VERCEL_TOKEN"
           vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN"
+
+      - name: Process accounts sequentially and checkpoint MEGA + live dashboard after every account
+        env:
+          RCLONE_REMOTE_NAME: ${{ inputs.media_remote_base }}
+        run: python -u run_mega_posting.py
+
