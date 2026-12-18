@@ -1,30 +1,30 @@
-name: Bluesky Poster (MEGA JSON · Live Dashboard)
+name: Bluesky Poster (MEGA JSON · Parallel Batches)
 
 on:
   workflow_dispatch:
     inputs:
       start_row:
-        description: "First Credentials data row to process"
+        description: "First Credentials data row"
         required: true
         type: number
         default: 11
       batch_count:
-        description: "Number of sequential account groups (multiplied by batch_size)"
+        description: "Total batches to create (19 means 10 run, then 9 wait)"
         required: true
         type: number
         default: 19
       batch_size:
-        description: "Accounts per group (maximum 10); all groups run sequentially in one runner"
+        description: "Credentials accounts per batch (maximum 10)"
         required: true
         type: number
         default: 10
       post_interval_min:
-        description: "Minimum random delay between accounts (seconds)"
+        description: "Minimum random delay between accounts in each batch (seconds)"
         required: false
         type: number
         default: 7
       post_interval_max:
-        description: "Maximum random delay between accounts (seconds)"
+        description: "Maximum random delay between accounts in each batch (seconds)"
         required: false
         type: number
         default: 15
@@ -35,11 +35,11 @@ on:
         options: [none, disable, enable]
         default: none
       account_rows:
-        description: "Credentials data row numbers, comma-separated (example: 3,8,14)"
+        description: "Credentials data row numbers, comma-separated"
         required: false
         default: ""
       state_remote_name:
-        description: "MEGA remote for database, backups, dashboard and sessions"
+        description: "MEGA remote for database, backups and sessions"
         required: true
         default: mega1
       media_remote_base:
@@ -47,55 +47,48 @@ on:
         required: true
         default: mega
       mega_folder:
-        description: "Folder on MEGA containing the database and sessions"
+        description: "Folder on MEGA containing database and sessions"
         required: true
         default: BlueskyPoster
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: bluesky-poster-mega-json
   cancel-in-progress: false
 
 jobs:
-  post:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+      batch_total: ${{ steps.matrix.outputs.count }}
     env:
       STATE_REMOTE: ${{ inputs.state_remote_name }}
       MEDIA_REMOTE_BASE: ${{ inputs.media_remote_base }}
       MEGA_FOLDER: ${{ inputs.mega_folder }}
       START_ROW: ${{ inputs.start_row }}
-      BATCH_COUNT: ${{ inputs.batch_count }}
+      END_ROW: ${{ inputs.start_row + inputs.batch_count * inputs.batch_size - 1 }}
       BATCH_SIZE: ${{ inputs.batch_size }}
-      POST_INTERVAL_MIN: ${{ inputs.post_interval_min || 7 }}
-      POST_INTERVAL_MAX: ${{ inputs.post_interval_max || 15 }}
+      BATCH_COUNT: ${{ inputs.batch_count }}
       SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
       RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
       MEGA_DB_PATH: database.json
       MEGA_SESSION_DIR: sessions
-      GITHUB_RUN_STATUS: in_progress
-
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: true
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
-
-      - name: Install rclone
+      - name: Install dependencies and rclone
         run: |
           set -euo pipefail
+          python -m pip install -r requirements.txt
           curl -fsSL https://rclone.org/install.sh | sudo bash
-          rclone version
-
-      - name: Configure MEGA and validate secrets
+      - name: Configure and validate MEGA
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
@@ -109,29 +102,20 @@ jobs:
           from cryptography.fernet import Fernet
           Fernet(os.environ["SESSION_ENCRYPTION_KEY"].encode())
           PY
-          rclone --config "$RCLONE_CONFIG_PATH" listremotes
           rclone --config "$RCLONE_CONFIG_PATH" lsf "$STATE_REMOTE:$MEGA_FOLDER" >/dev/null
-
-      - name: Restore the latest canonical database and sessions from MEGA
+      - name: Restore canonical database and sessions
         run: |
           set -euo pipefail
           rclone --config "$RCLONE_CONFIG_PATH" lsf "$STATE_REMOTE:$MEGA_FOLDER" > "$RUNNER_TEMP/mega-root.txt"
-          grep -Fxq "database.json" "$RUNNER_TEMP/mega-root.txt" || {
-            echo "::error::MEGA database.json is missing. Refusing to create or upload an empty database."
-            exit 1
-          }
-          rclone --config "$RCLONE_CONFIG_PATH" copyto \
-            "$STATE_REMOTE:$MEGA_FOLDER/database.json" database.json
+          grep -Fxq "database.json" "$RUNNER_TEMP/mega-root.txt" || { echo "::error::MEGA database.json is missing"; exit 1; }
+          rclone --config "$RCLONE_CONFIG_PATH" copyto "$STATE_REMOTE:$MEGA_FOLDER/database.json" database.json
           mkdir -p sessions
           if grep -Eq '^sessions/$' "$RUNNER_TEMP/mega-root.txt"; then
-            rclone --config "$RCLONE_CONFIG_PATH" copy \
-              "$STATE_REMOTE:$MEGA_FOLDER/sessions" sessions
+            rclone --config "$RCLONE_CONFIG_PATH" copy "$STATE_REMOTE:$MEGA_FOLDER/sessions" sessions
           fi
           if grep -Fxq "dashboard-data.json" "$RUNNER_TEMP/mega-root.txt"; then
-            rclone --config "$RCLONE_CONFIG_PATH" copyto \
-              "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json" dashboard-data.previous.json
+            rclone --config "$RCLONE_CONFIG_PATH" copyto "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json" dashboard-data.previous.json
             cp dashboard-data.previous.json dashboard-data.json
-            echo "Previous live dashboard history restored from MEGA."
           fi
           python workflow_db.py normalize database.json
           python - <<'PY'
@@ -139,12 +123,10 @@ jobs:
           d=json.load(open("database.json",encoding="utf-8"))
           c=next((v for k,v in d["tables"].items() if k.casefold()=="credentials"),None)
           if not c or not c.get("headers") or not c.get("rows"):
-              raise SystemExit("Restored MEGA database has no Credentials data; refusing to post.")
-          print("Restored Credentials rows:",len(c["rows"]))
-          print("Restored tables:",len(d["tables"]))
+              raise SystemExit("MEGA database has no Credentials data.")
+          print("Credentials data rows:",len(c["rows"]))
           PY
-
-      - name: Apply requested account pause or re-enable changes
+      - name: Apply account pause or re-enable requests
         env:
           ACCOUNT_ACTION: ${{ inputs.account_action }}
           ACCOUNT_ROWS: ${{ inputs.account_rows }}
@@ -152,22 +134,19 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import json,os
-          p="database.json"
-          db=json.load(open(p,encoding="utf-8"))
+          p="database.json"; db=json.load(open(p,encoding="utf-8"))
           key=next(k for k in db["tables"] if k.casefold()=="credentials")
-          t=db["tables"][key]
-          h=[str(x).strip().casefold() for x in t["headers"]]
+          t=db["tables"][key]; h=[str(x).strip().casefold() for x in t["headers"]]
           action=os.getenv("ACCOUNT_ACTION","none")
           numbers=[int(x.strip()) for x in os.getenv("ACCOUNT_ROWS","").split(",") if x.strip()]
           if action not in ("none","disable","enable"): raise SystemExit("Invalid account_action")
           if action!="none":
               if not numbers: raise SystemExit("Enter account_rows, e.g. 3,8,14")
-              if len(numbers)!=len(set(numbers)): raise SystemExit("Duplicate account row numbers.")
-              if "account_status" not in h:
-                  t["headers"].append("ACCOUNT_STATUS"); h.append("account_status")
+              if len(numbers)!=len(set(numbers)): raise SystemExit("Duplicate account rows.")
+              if "account_status" not in h: t["headers"].append("ACCOUNT_STATUS"); h.append("account_status")
               si=h.index("account_status")
               for n in numbers:
-                  if n<1 or n>len(t["rows"]): raise SystemExit(f"Credentials data row {n} is out of range")
+                  if n<1 or n>len(t["rows"]): raise SystemExit(f"Credentials row {n} out of range")
                   row=t["rows"][n-1]
                   while len(row)<=si: row.append("")
                   old=str(row[si] or "").strip().casefold()
@@ -177,53 +156,160 @@ jobs:
               print(f"{action} applied to Credentials rows: {numbers}")
           else: print("No account status changes requested.")
           PY
-
-      - name: Create automatic pre-run MEGA backup
+      - name: Backup canonical database
         run: |
           set -euo pipefail
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
           rclone --config "$RCLONE_CONFIG_PATH" mkdir "$STATE_REMOTE:$MEGA_FOLDER/backups"
-          rclone --config "$RCLONE_CONFIG_PATH" copyto database.json \
-            "$STATE_REMOTE:$MEGA_FOLDER/backups/database-$stamp.json"
-          echo "Backup saved: database-$stamp.json"
+          rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/backups/database-$stamp.json"
+      - name: Prepare isolated account batches
+        run: |
+          set -euo pipefail
+          python prepare_parallel_batches.py
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, pathlib
+          folders=sorted(pathlib.Path("batch-inputs").glob("batch-input-*"))
+          ids=[p.name.removeprefix("batch-input-") for p in folders]
+          if not ids: raise SystemExit("No account batches were created.")
+          print("value="+json.dumps({"batch":ids},separators=(",",":")))
+          print("count="+str(len(ids)))
+          print("Prepared batches:",len(ids))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parallel-inputs
+          path: |
+            database.json
+            batch-inputs/
+          retention-days: 1
 
-      - name: Generate the MEGA-backed poster
+  post:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    env:
+      STATE_REMOTE: ${{ inputs.state_remote_name }}
+      MEDIA_REMOTE_BASE: ${{ inputs.media_remote_base }}
+      MEGA_FOLDER: ${{ inputs.mega_folder }}
+      POST_INTERVAL_MIN: ${{ inputs.post_interval_min || 7 }}
+      POST_INTERVAL_MAX: ${{ inputs.post_interval_max || 15 }}
+      SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+      RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
+      MEGA_DB_PATH: database.json
+      MEGA_SESSION_DIR: sessions
+      PARALLEL_BATCH_MODE: "1"
+      BATCH_ID: ${{ matrix.batch }}
+      GITHUB_RUN_STATUS: in_progress
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies and rclone
+        run: |
+          set -euo pipefail
+          python -m pip install -r requirements.txt
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+      - name: Configure MEGA media access
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF secret"; exit 1; }
+          test -n "$SESSION_ENCRYPTION_KEY" || { echo "::error::Missing SESSION_ENCRYPTION_KEY secret"; exit 1; }
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG_PATH"
+          chmod 600 "$RCLONE_CONFIG_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          name: parallel-inputs
+          path: parallel-inputs
+      - name: Load this batch's isolated database and sessions
+        run: |
+          set -euo pipefail
+          folder="parallel-inputs/batch-inputs/batch-input-$BATCH_ID"
+          test -s "$folder/database.json"
+          cp "$folder/database.json" database.json
+          cp "$folder/linkplan_allocations.json" linkplan_allocations.json
+          cp "$folder/batch.json" batch.json
+          rm -rf sessions
+          mkdir -p sessions
+          if [ -d "$folder/sessions" ]; then cp -a "$folder/sessions/." sessions/; fi
+          python - <<'PY' >> "$GITHUB_ENV"
+          import json
+          b=json.load(open("batch.json",encoding="utf-8"))
+          print("START_ROW="+str(b["start_row"]))
+          print("END_ROW="+str(b["end_row"]))
+          PY
+          echo "Batch $BATCH_ID processing Credentials rows $(python -c 'import json;d=json.load(open("batch.json"));print(d["start_row"],d["end_row"])')."
+      - name: Generate MEGA-backed poster
         run: |
           set -euo pipefail
           python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
           python -m py_compile bsky_poster_mega.py run_mega_posting.py dashboard_export.py
-          python - <<'PY'
-          import re
-          from pathlib import Path
-          html=Path("dashboard.html").read_text(encoding="utf-8")
-          scripts=re.findall(r"<script>(.*?)</script>",html,re.S)
-          if not scripts:
-              raise SystemExit("Dashboard inline JavaScript was not found.")
-          Path("/tmp/dashboard-inline.js").write_text("\n".join(scripts),encoding="utf-8")
-          PY
-          node --check /tmp/dashboard-inline.js
-
-      - name: Deploy dashboard UI (one deployment; live data continues polling during future runs)
-        continue-on-error: true
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: |
-          set -euo pipefail
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "Vercel secrets are not configured; leaving the existing dashboard deployment in place."
-            exit 0
-          fi
-          cp dashboard.html index.html
-          test -s dashboard-data.json
-          npm install --global vercel@latest
-          vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
-          vercel build --prod --token "$VERCEL_TOKEN"
-          vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN"
-
-      - name: Process accounts sequentially and checkpoint MEGA + live dashboard after every account
+      - name: Process this batch on its own runner
         env:
           RCLONE_REMOTE_NAME: ${{ inputs.media_remote_base }}
         run: python -u run_mega_posting.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: batch-${{ matrix.batch }}
+          path: |
+            database.json
+            linkplan_allocations.json
+          retention-days: 1
+          if-no-files-found: error
 
+  merge:
+    needs: [prepare, post]
+    if: always() && needs.prepare.result == 'success' && (needs.post.result == 'success' || needs.post.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STATE_REMOTE: ${{ inputs.state_remote_name }}
+      MEGA_FOLDER: ${{ inputs.mega_folder }}
+      RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+      - name: Configure MEGA
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF"
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG_PATH"
+          chmod 600 "$RCLONE_CONFIG_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: batch-*
+          path: batch-results
+          merge-multiple: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: parallel-inputs
+          path: canonical-input
+      - name: Merge isolated results without overwriting concurrent changes
+        run: |
+          set -euo pipefail
+          cp canonical-input/database.json database.json
+          mkdir -p batch-results
+          python workflow_db.py merge --base database.json --results-dir batch-results --expected-batches ${{ needs.prepare.outputs.batch_total }}
+          rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/database.json"
+          echo "Merged worker results and uploaded one canonical MEGA database."
+      - name: Publish merged dashboard snapshot
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python dashboard_export.py
+          rclone --config "$RCLONE_CONFIG_PATH" copyto dashboard-data.json "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json"
