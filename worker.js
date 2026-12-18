@@ -22,19 +22,12 @@ async function markDirty(env,n){const v=crypto.randomUUID();await env.SETTINGS.p
 async function getNames(env){
  const meta=await env.SETTINGS.get(META_KEY,"json");
  if(Array.isArray(meta?.tables))return meta.tables;
- if(env.DB){const q=await env.DB.prepare("SELECT table_name FROM poster_tables ORDER BY table_name").all();return (q.results||[]).map(x=>x.table_name);}
  return [];
 }
 async function getTable(env,n){
  const raw=await env.SETTINGS.get(keyFor(n),"json");
  if(raw&&Array.isArray(raw.headers)&&Array.isArray(raw.rows))return raw;
- if(env.DB){
-  const m=await env.DB.prepare("SELECT headers FROM poster_tables WHERE table_name=?").bind(n).first();
-  if(!m)return {headers:[],rows:[]};
-  const r=await env.DB.prepare("SELECT row_num,row_json FROM poster_rows WHERE table_name=? ORDER BY row_num").bind(n).all();
-  const rows=(r.results||[]).map(x=>({row_num:x.row_num,data:JSON.parse(x.row_json||"[]")}));
-  return {headers:JSON.parse(m.headers||"[]"),rows:rows.map(x=>x.data)};
- }
+
  return {headers:[],rows:[]};
 }
 function toRows(table){return (table.rows||[]).map((data,i)=>({row_num:i+2,data:Array.isArray(data)?data:[]}));}
