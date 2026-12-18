@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: bluesky-poster-cloudflare-deploy
+  group: bluesky-poster-mega-json
   cancel-in-progress: false
 jobs:
   deploy:
