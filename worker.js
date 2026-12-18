@@ -48,7 +48,7 @@ async function allTables(env){
 }
 async function dispatchMegaSync(env){
  if(!env.GITHUB_TOKEN)return {queued:false,reason:"GITHUB_TOKEN is not configured; the change is saved in KV but not yet copied to MEGA."};
- const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/dashboard-kv-to-mega.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main"})});
+ const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/dashboard-settings.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{sync_snapshot:"true"}})});
  if(!r.ok)return {queued:false,reason:"KV saved, but MEGA sync dispatch failed ("+r.status+"): "+(await r.text()).slice(0,250)};
  return {queued:true};
 }
