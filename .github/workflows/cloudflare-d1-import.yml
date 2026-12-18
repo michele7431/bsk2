@@ -55,10 +55,10 @@ jobs:
           rows=int(summary.get("rows",0))
           if rows:
               print(f"D1 already contains {rows} rows; skipping automatic MEGA import to protect live changes.")
-              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("skip=true\\n")
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("skip=true\n")
           else:
               print("D1 is empty; first import may proceed.")
-              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("skip=false\\n")
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("skip=false\n")
           PY
       - name: Restore source database from MEGA
         if: ${{ steps.import_guard.outputs.skip != 'true' }}
