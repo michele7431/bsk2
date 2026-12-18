@@ -308,8 +308,18 @@ jobs:
           rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/database.json"
           echo "Merged worker results and uploaded one canonical MEGA database."
       - name: Publish merged dashboard snapshot
-        continue-on-error: true
         run: |
           set -euo pipefail
           python dashboard_export.py
           rclone --config "$RCLONE_CONFIG_PATH" copyto dashboard-data.json "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json"
+      - name: Sync merged MEGA database into dashboard D1
+        env:
+          POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+          CONFIRM_D1_IMPORT: "true"
+          MEGA_DB_PATH: database.json
+        run: |
+          set -euo pipefail
+          test -n "$POSTER_API_KEY" || { echo "::error::Missing POSTER_API_KEY secret"; exit 1; }
+          python -m pip install requests
+          python migrate_mega_to_d1.py
