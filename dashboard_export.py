@@ -137,6 +137,25 @@ def main() -> None:
             credentials.append({"row": row_no, "handle": h,
                 "status": str(get(rec, "ACCOUNT_STATUS")).strip() or "Unmarked"})
 
+    progress_headers, progress_data = get_table(db, "PostingProgress")
+    progress_rows = objects(progress_headers, progress_data)
+    latest_progress = progress_rows[-1] if progress_rows else {}
+    run_progress = {
+        "runId": str(get(latest_progress, "Run ID")),
+        "status": str(get(latest_progress, "Status")),
+        "startedAt": stamp(get(latest_progress, "Started UTC")),
+        "updatedAt": stamp(get(latest_progress, "Updated UTC")),
+        "total": num(get(latest_progress, "Total")),
+        "completed": num(get(latest_progress, "Completed")),
+        "attempted": num(get(latest_progress, "Attempted")),
+        "successful": num(get(latest_progress, "Successful")),
+        "skipped": num(get(latest_progress, "Skipped")),
+        "failed": num(get(latest_progress, "Failed")),
+        "currentRow": str(get(latest_progress, "Current Row")),
+        "currentHandle": str(get(latest_progress, "Current Handle")),
+        "message": str(get(latest_progress, "Message")),
+    }
+
     previous_path = Path(os.getenv("PREVIOUS_DASHBOARD_JSON", "dashboard-data.previous.json"))
     previous = {}
     if previous_path.is_file():
@@ -159,7 +178,7 @@ def main() -> None:
         "limitations": {"saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."},
         "accounts": sorted(latest_accounts.values(), key=lambda x: x["handle"].casefold()),
         "credentialRows": credentials, "accountHistory": history, "posts": posts,
-        "postSnapshots": snapshot_rows, "batchHistory": batches[:200],
+        "postSnapshots": snapshot_rows, "batchHistory": batches[:200], "runProgress": run_progress,
         "deduplication": {"reportKey": "handle + report timestamp", "postKey": "post URI; latest snapshot retained"}}
     write_atomic(out_path, payload)
     print(f"Exported {out_path}: {len(payload['accounts'])} latest accounts, {len(history)} unique reports, {len(posts)} unique posts, {len(credentials)} credential rows")
