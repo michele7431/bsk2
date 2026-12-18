@@ -90,5 +90,16 @@ jobs:
           for name,table in data["tables"].items():
               if name not in actual or actual[name]["headers"]!=table["headers"] or actual[name]["rows"]!=table["rows"]:
                   raise SystemExit("KV verification mismatch in "+name)
-          print("SUCCESS: all MEGA tables verified in Cloudflare KV.")
+          summary=requests.get(base+"/api/admin/summary",headers=headers,timeout=120)
+          summary.raise_for_status()
+          metrics=summary.json()
+          if metrics.get("accounts",0)<=0 or metrics.get("rows",0)<=0:
+              raise SystemExit("Dashboard summary smoke test failed: "+str(metrics))
+          for name in ("Credentials","PostPlan","LinkPlan","Settings"):
+              table=requests.get(base+"/api/admin/table",params={"name":name},headers=headers,timeout=120)
+              table.raise_for_status()
+              payload=table.json()
+              if not isinstance(payload.get("headers"),list) or not isinstance(payload.get("rows"),list):
+                  raise SystemExit("Dashboard table endpoint failed for "+name)
+          print("SUCCESS: all MEGA tables verified in Cloudflare KV; dashboard summary and core table endpoints passed.")
           PY
