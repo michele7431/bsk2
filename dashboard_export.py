@@ -205,7 +205,8 @@ def main() -> None:
         "limitations": {"saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."},
         "accounts": sorted(latest_accounts.values(), key=lambda x: x["handle"].casefold()),
         "credentialRows": credentials, "accountHistory": history, "posts": posts,
-        "postSnapshots": snapshot_rows, "batchHistory": batches[:200], "runProgress": run_progress,\n        "planSummary": {"postPlan": post_plan_summary, "linkPlan": link_plan_summary, "media": media_summary},
+        "postSnapshots": snapshot_rows, "batchHistory": batches[:200], "runProgress": run_progress,
+        "planSummary": {"postPlan": post_plan_summary, "linkPlan": link_plan_summary, "media": media_summary},
         "deduplication": {"reportKey": "handle + report timestamp", "postKey": "post URI; latest snapshot retained"}}
     write_atomic(out_path, payload)
     print(f"Exported {out_path}: {len(payload['accounts'])} latest accounts, {len(history)} unique reports, {len(posts)} unique posts, {len(credentials)} credential rows")
