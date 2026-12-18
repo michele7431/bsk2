@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T12:46:04.203116+00:00",
+  "generatedAt": "2026-12-18T12:46:42.462486+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -25,12 +25,12 @@
       "status": "OK"
     },
     {
-      "timestamp": "2026-12-17 07:24 UTC",
+      "timestamp": "2026-12-18 12:46 UTC",
       "handle": "adrianaheitmann.bsky.social",
-      "followers": 11,
-      "gained": 1,
-      "topPost": "1) slutty model just for you, Daddy #highlands #perthshire #sc… (1) | 2) Swipe to see the full, uncensored content.🌽⭐️ my onlyfans 🍾… (0)",
-      "engagement": 1,
+      "followers": 14,
+      "gained": 3,
+      "topPost": "1) Say hi if I should send you this full video #highlands #per… (4) | 2) #highlands #perthshire #scotland (2)",
+      "engagement": 4,
       "status": "OK"
     },
     {
@@ -2841,6 +2841,15 @@
     }
   ],
   "accountHistory": [
+    {
+      "timestamp": "2026-12-18 12:46 UTC",
+      "handle": "adrianaheitmann.bsky.social",
+      "followers": 14,
+      "gained": 3,
+      "topPost": "1) Say hi if I should send you this full video #highlands #per… (4) | 2) #highlands #perthshire #scotland (2)",
+      "engagement": 4,
+      "status": "OK"
+    },
     {
       "timestamp": "2026-12-18 12:45 UTC",
       "handle": "tinamayberry.bsky.social",
@@ -15453,6 +15462,23 @@
   ],
   "posts": [
     {
+      "snapshotAt": "2026-12-18 12:46 UTC",
+      "handle": "adrianaheitmann.bsky.social",
+      "followers": 14,
+      "uri": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4wmccwah42g",
+      "url": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4wmccwah42g",
+      "createdAt": "2026-12-18T08:47:57.521220+00:00",
+      "caption": "\n\n#highlands #perthshire #scotland",
+      "hashtags": "#highlands #perthshire #scotland",
+      "likes": 2,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 2,
+      "saves": null,
+      "followerGained": 3
+    },
+    {
       "snapshotAt": "2026-12-18 12:45 UTC",
       "handle": "tinamayberry.bsky.social",
       "followers": 13,
@@ -15502,6 +15528,23 @@
       "engagement": 1,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:46 UTC",
+      "handle": "adrianaheitmann.bsky.social",
+      "followers": 14,
+      "uri": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4waxwck5q2v",
+      "url": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4waxwck5q2v",
+      "createdAt": "2026-12-18T05:25:17.585051+00:00",
+      "caption": "Say hi if I should send you this full video\n\n#highlands #perthshire #scotland",
+      "hashtags": "#highlands #perthshire #scotland",
+      "likes": 2,
+      "replies": 0,
+      "reposts": 1,
+      "quotes": 1,
+      "engagement": 4,
+      "saves": null,
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-18 12:45 UTC",
@@ -15555,6 +15598,23 @@
       "followerGained": 0
     },
     {
+      "snapshotAt": "2026-12-18 12:46 UTC",
+      "handle": "adrianaheitmann.bsky.social",
+      "followers": 14,
+      "uri": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4v5dfekl32r",
+      "url": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4v5dfekl32r",
+      "createdAt": "2026-12-17T18:47:27.760852+00:00",
+      "caption": "\n\n#highlands #perthshire #scotland",
+      "hashtags": "#highlands #perthshire #scotland",
+      "likes": 2,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 2,
+      "saves": null,
+      "followerGained": 3
+    },
+    {
       "snapshotAt": "2026-12-18 12:45 UTC",
       "handle": "tinamayberry.bsky.social",
       "followers": 13,
@@ -15604,6 +15664,23 @@
       "engagement": 1,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:46 UTC",
+      "handle": "adrianaheitmann.bsky.social",
+      "followers": 14,
+      "uri": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4upgqnclk23",
+      "url": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4upgqnclk23",
+      "createdAt": "2026-12-17T14:38:47.864055+00:00",
+      "caption": "#highlands #perthshire #scotland",
+      "hashtags": "#highlands #perthshire #scotland",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-18 12:45 UTC",
@@ -15672,6 +15749,23 @@
       "engagement": 0,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 12:46 UTC",
+      "handle": "adrianaheitmann.bsky.social",
+      "followers": 14,
+      "uri": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4ukzez6ai2y",
+      "url": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4ukzez6ai2y",
+      "createdAt": "2026-12-17T13:19:44.518421+00:00",
+      "caption": "Sweet, mysterious, and waiting for you\n\n💖 See what I'm hiding 😘 https://mylust-two.vercel.app/5134om\n\n#highlands #perthshire #scotland",
+      "hashtags": "#highlands #perthshire #scotland",
+      "likes": 0,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 0,
+      "saves": null,
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-18 12:45 UTC",
@@ -22233,7 +22327,7 @@
       "quotes": 0,
       "engagement": 1,
       "saves": null,
-      "followerGained": 1
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-17 13:20 UTC",
@@ -23814,7 +23908,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 1
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-17 13:19 UTC",
@@ -25429,7 +25523,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 1
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-17 13:18 UTC",
@@ -26466,7 +26560,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 1
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-17 13:18 UTC",
@@ -28217,7 +28311,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 1
+      "followerGained": 3
     },
     {
       "snapshotAt": "2026-12-17 13:18 UTC",
@@ -46570,6 +46664,86 @@
       "Quotes": 0,
       "Engagement": 1,
       "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:46 UTC",
+      "Handle": "adrianaheitmann.bsky.social",
+      "Followers at snapshot": 14,
+      "Post URI": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4wmccwah42g",
+      "Post URL": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4wmccwah42g",
+      "Post created UTC": "2026-12-18T08:47:57.521220+00:00",
+      "Full caption": "\n\n#highlands #perthshire #scotland",
+      "Hashtags": "#highlands #perthshire #scotland",
+      "Likes": 2,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 2,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:46 UTC",
+      "Handle": "adrianaheitmann.bsky.social",
+      "Followers at snapshot": 14,
+      "Post URI": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4waxwck5q2v",
+      "Post URL": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4waxwck5q2v",
+      "Post created UTC": "2026-12-18T05:25:17.585051+00:00",
+      "Full caption": "Say hi if I should send you this full video\n\n#highlands #perthshire #scotland",
+      "Hashtags": "#highlands #perthshire #scotland",
+      "Likes": 2,
+      "Replies": 0,
+      "Reposts": 1,
+      "Quotes": 1,
+      "Engagement": 4,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:46 UTC",
+      "Handle": "adrianaheitmann.bsky.social",
+      "Followers at snapshot": 14,
+      "Post URI": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4v5dfekl32r",
+      "Post URL": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4v5dfekl32r",
+      "Post created UTC": "2026-12-17T18:47:27.760852+00:00",
+      "Full caption": "\n\n#highlands #perthshire #scotland",
+      "Hashtags": "#highlands #perthshire #scotland",
+      "Likes": 2,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 2,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:46 UTC",
+      "Handle": "adrianaheitmann.bsky.social",
+      "Followers at snapshot": 14,
+      "Post URI": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4upgqnclk23",
+      "Post URL": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4upgqnclk23",
+      "Post created UTC": "2026-12-17T14:38:47.864055+00:00",
+      "Full caption": "#highlands #perthshire #scotland",
+      "Hashtags": "#highlands #perthshire #scotland",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 12:46 UTC",
+      "Handle": "adrianaheitmann.bsky.social",
+      "Followers at snapshot": 14,
+      "Post URI": "at://did:plc:upnenp5544zarj6bmodqg2kt/app.bsky.feed.post/3n4ukzez6ai2y",
+      "Post URL": "https://bsky.app/profile/adrianaheitmann.bsky.social/post/3n4ukzez6ai2y",
+      "Post created UTC": "2026-12-17T13:19:44.518421+00:00",
+      "Full caption": "Sweet, mysterious, and waiting for you\n\n💖 See what I'm hiding 😘 https://mylust-two.vercel.app/5134om\n\n#highlands #perthshire #scotland",
+      "Hashtags": "#highlands #perthshire #scotland",
+      "Likes": 0,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 0,
+      "Saves": ""
     }
   ],
   "batchHistory": [
@@ -46579,7 +46753,7 @@
       "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
       "repository": "michele7431/bsk2",
       "sha": "13358c71cc54bf52c6724d5adde967d97bbbc24e",
-      "updatedAt": "2026-12-18T12:46:04.203082+00:00",
+      "updatedAt": "2026-12-18T12:46:42.462453+00:00",
       "status": "running",
       "url": "https://github.com/michele7431/bsk2/actions/runs/50297455433"
     },
@@ -46708,7 +46882,7 @@
     "runId": "50297455433",
     "status": "running",
     "startedAt": "2026-12-18T12:43:02.112846+00:00",
-    "updatedAt": "2026-12-18T12:46:03.742374+00:00",
+    "updatedAt": "2026-12-18T12:46:41.764963+00:00",
     "total": 180,
     "completed": 3,
     "attempted": 3,
@@ -46717,15 +46891,15 @@
     "failed": 0,
     "currentRow": "14",
     "currentHandle": "adrianaheitmann.bsky.social",
-    "message": "Starting @adrianaheitmann.bsky.social"
+    "message": "Posted media: prudentworstgeese.mp4"
   },
   "planSummary": {
     "postPlan": {
       "total": 12213,
-      "posted": 1149,
+      "posted": 1150,
       "failed": 0,
       "inProgress": 0,
-      "pending": 11064
+      "pending": 11063
     },
     "linkPlan": {
       "total": 2020,
@@ -46741,6 +46915,13 @@
     }
   },
   "postingEvents": [
+    {
+      "timestamp": "2026-12-18T12:46:42.005627+00:00",
+      "row": "14",
+      "handle": "adrianaheitmann.bsky.social",
+      "result": "post",
+      "message": "Posted media: prudentworstgeese.mp4"
+    },
     {
       "timestamp": "2026-12-18T12:45:45.018605+00:00",
       "row": "13",
