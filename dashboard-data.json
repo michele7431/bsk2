@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T13:03:48.831524+00:00",
+  "generatedAt": "2026-12-18T13:04:26.880384+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -691,12 +691,12 @@
       "status": "🔑 AUTH FAILED — check handle/app-password in sheet"
     },
     {
-      "timestamp": "2026-12-17 07:06 UTC",
+      "timestamp": "2026-12-18 13:04 UTC",
       "handle": "heleneamaral.bsky.social",
-      "followers": 131,
-      "gained": 17,
-      "topPost": "1) 🍦💦 #amateur #bigboobs #boobs #hardnipples #hotmom #maturewo… (1) | 2) #amateur #bigboobs #boobs #hardnipples #hotmom #maturewomen… (0)",
-      "engagement": 1,
+      "followers": 137,
+      "gained": 6,
+      "topPost": "1) OF: @heleneamaral.bsky.social / White tank top and juicy bu… (5) | 2) Belly #amateur #bigboobs #boobs #hardnipples #hotmom #matur… (3)",
+      "engagement": 5,
       "status": "OK"
     },
     {
@@ -2841,6 +2841,15 @@
     }
   ],
   "accountHistory": [
+    {
+      "timestamp": "2026-12-18 13:04 UTC",
+      "handle": "heleneamaral.bsky.social",
+      "followers": 137,
+      "gained": 6,
+      "topPost": "1) OF: @heleneamaral.bsky.social / White tank top and juicy bu… (5) | 2) Belly #amateur #bigboobs #boobs #hardnipples #hotmom #matur… (3)",
+      "engagement": 5,
+      "status": "OK"
+    },
     {
       "timestamp": "2026-12-18 13:02 UTC",
       "handle": "feliciabridges.bsky.social",
@@ -15557,6 +15566,23 @@
       "followerGained": 0
     },
     {
+      "snapshotAt": "2026-12-18 13:04 UTC",
+      "handle": "heleneamaral.bsky.social",
+      "followers": 137,
+      "uri": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4wmavirrk2y",
+      "url": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4wmavirrk2y",
+      "createdAt": "2026-12-18T08:47:09.902570+00:00",
+      "caption": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
+      "saves": null,
+      "followerGained": 6
+    },
+    {
       "snapshotAt": "2026-12-18 12:44 UTC",
       "handle": "stephaniewalker99.bsky.social",
       "followers": 3,
@@ -15657,6 +15683,23 @@
       "engagement": 4,
       "saves": null,
       "followerGained": 3
+    },
+    {
+      "snapshotAt": "2026-12-18 13:04 UTC",
+      "handle": "heleneamaral.bsky.social",
+      "followers": 137,
+      "uri": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4wawtbf7i2d",
+      "url": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4wawtbf7i2d",
+      "createdAt": "2026-12-18T05:24:40.847575+00:00",
+      "caption": "Belly\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "likes": 3,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 3,
+      "saves": null,
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-18 12:45 UTC",
@@ -15793,6 +15836,23 @@
       "engagement": 1,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 13:04 UTC",
+      "handle": "heleneamaral.bsky.social",
+      "followers": 137,
+      "uri": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4v5c6y4on2v",
+      "url": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4v5c6y4on2v",
+      "createdAt": "2026-12-17T18:46:47.519818+00:00",
+      "caption": "\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "likes": 1,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 1,
+      "saves": null,
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-18 12:44 UTC",
@@ -16014,6 +16074,23 @@
       "engagement": 0,
       "saves": null,
       "followerGained": 3
+    },
+    {
+      "snapshotAt": "2026-12-18 13:04 UTC",
+      "handle": "heleneamaral.bsky.social",
+      "followers": 137,
+      "uri": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4ukyoytvm2e",
+      "url": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4ukyoytvm2e",
+      "createdAt": "2026-12-17T13:19:21.439363+00:00",
+      "caption": "OF: @heleneamaral.bsky.social / White tank top and juicy butt\n\n💖 Watch me live now 😘 https://mylust-two.vercel.app/rp3280\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "likes": 4,
+      "replies": 0,
+      "reposts": 1,
+      "quotes": 0,
+      "engagement": 5,
+      "saves": null,
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-18 12:45 UTC",
@@ -18326,6 +18403,23 @@
       "engagement": 0,
       "saves": null,
       "followerGained": 0
+    },
+    {
+      "snapshotAt": "2026-12-18 13:04 UTC",
+      "handle": "heleneamaral.bsky.social",
+      "followers": 137,
+      "uri": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4u7gki2zy2v",
+      "url": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4u7gki2zy2v",
+      "createdAt": "2026-12-17T09:52:21.547507+00:00",
+      "caption": "\n\n💖 Private nude live 😘 https://mylust-two.vercel.app/rp3280\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "likes": 3,
+      "replies": 0,
+      "reposts": 0,
+      "quotes": 0,
+      "engagement": 3,
+      "saves": null,
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-17 13:19 UTC",
@@ -23136,7 +23230,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 17
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-17 13:18 UTC",
@@ -23697,7 +23791,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 17
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-17 13:18 UTC",
@@ -24343,7 +24437,7 @@
       "quotes": 0,
       "engagement": 1,
       "saves": null,
-      "followerGained": 17
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-17 07:23 UTC",
@@ -25975,7 +26069,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 17
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-17 13:18 UTC",
@@ -27301,7 +27395,7 @@
       "quotes": 0,
       "engagement": 0,
       "saves": null,
-      "followerGained": 17
+      "followerGained": 6
     },
     {
       "snapshotAt": "2026-12-17 13:19 UTC",
@@ -47266,6 +47360,86 @@
       "Quotes": 0,
       "Engagement": 2,
       "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:04 UTC",
+      "Handle": "heleneamaral.bsky.social",
+      "Followers at snapshot": 137,
+      "Post URI": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4wmavirrk2y",
+      "Post URL": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4wmavirrk2y",
+      "Post created UTC": "2026-12-18T08:47:09.902570+00:00",
+      "Full caption": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:04 UTC",
+      "Handle": "heleneamaral.bsky.social",
+      "Followers at snapshot": 137,
+      "Post URI": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4wawtbf7i2d",
+      "Post URL": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4wawtbf7i2d",
+      "Post created UTC": "2026-12-18T05:24:40.847575+00:00",
+      "Full caption": "Belly\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Likes": 3,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 3,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:04 UTC",
+      "Handle": "heleneamaral.bsky.social",
+      "Followers at snapshot": 137,
+      "Post URI": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4v5c6y4on2v",
+      "Post URL": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4v5c6y4on2v",
+      "Post created UTC": "2026-12-17T18:46:47.519818+00:00",
+      "Full caption": "\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Likes": 1,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 1,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:04 UTC",
+      "Handle": "heleneamaral.bsky.social",
+      "Followers at snapshot": 137,
+      "Post URI": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4ukyoytvm2e",
+      "Post URL": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4ukyoytvm2e",
+      "Post created UTC": "2026-12-17T13:19:21.439363+00:00",
+      "Full caption": "OF: @heleneamaral.bsky.social / White tank top and juicy butt\n\n💖 Watch me live now 😘 https://mylust-two.vercel.app/rp3280\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Likes": 4,
+      "Replies": 0,
+      "Reposts": 1,
+      "Quotes": 0,
+      "Engagement": 5,
+      "Saves": ""
+    },
+    {
+      "Snapshot UTC": "2026-12-18 13:04 UTC",
+      "Handle": "heleneamaral.bsky.social",
+      "Followers at snapshot": 137,
+      "Post URI": "at://did:plc:pr3dc5h5mopg6fhgwlj32xde/app.bsky.feed.post/3n4u7gki2zy2v",
+      "Post URL": "https://bsky.app/profile/heleneamaral.bsky.social/post/3n4u7gki2zy2v",
+      "Post created UTC": "2026-12-17T09:52:21.547507+00:00",
+      "Full caption": "\n\n💖 Private nude live 😘 https://mylust-two.vercel.app/rp3280\n\n#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Hashtags": "#amateur #bigboobs #boobs #hardnipples #hotmom #maturewomennsfw #naughty #titsout",
+      "Likes": 3,
+      "Replies": 0,
+      "Reposts": 0,
+      "Quotes": 0,
+      "Engagement": 3,
+      "Saves": ""
     }
   ],
   "batchHistory": [
@@ -47275,7 +47449,7 @@
       "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
       "repository": "michele7431/bsk2",
       "sha": "9cf1338f8fb5f0e0de59981aba40719b356dd4c7",
-      "updatedAt": "2026-12-18T13:03:48.831491+00:00",
+      "updatedAt": "2026-12-18T13:04:26.880350+00:00",
       "status": "running",
       "url": "https://github.com/michele7431/bsk2/actions/runs/50300446249"
     },
@@ -47414,7 +47588,7 @@
     "runId": "50300446249",
     "status": "running",
     "startedAt": "2026-12-18T13:01:48.205372+00:00",
-    "updatedAt": "2026-12-18T13:03:48.376998+00:00",
+    "updatedAt": "2026-12-18T13:04:26.181312+00:00",
     "total": 190,
     "completed": 2,
     "attempted": 2,
@@ -47423,15 +47597,15 @@
     "failed": 0,
     "currentRow": "3",
     "currentHandle": "heleneamaral.bsky.social",
-    "message": "Starting @heleneamaral.bsky.social"
+    "message": "Posted media: purplejealousxenopus.mp4"
   },
   "planSummary": {
     "postPlan": {
       "total": 12213,
-      "posted": 1154,
+      "posted": 1155,
       "failed": 0,
       "inProgress": 0,
-      "pending": 11059
+      "pending": 11058
     },
     "linkPlan": {
       "total": 2020,
@@ -47447,6 +47621,13 @@
     }
   },
   "postingEvents": [
+    {
+      "timestamp": "2026-12-18T13:04:26.426192+00:00",
+      "row": "3",
+      "handle": "heleneamaral.bsky.social",
+      "result": "post",
+      "message": "Posted media: purplejealousxenopus.mp4"
+    },
     {
       "timestamp": "2026-12-18T13:03:30.446663+00:00",
       "row": "2",
