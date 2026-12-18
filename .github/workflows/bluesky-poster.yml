@@ -313,6 +313,7 @@ jobs:
           python dashboard_export.py
           rclone --config "$RCLONE_CONFIG_PATH" copyto dashboard-data.json "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json"
       - name: Sync merged MEGA database into dashboard D1
+        continue-on-error: true
         env:
           POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
           POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
