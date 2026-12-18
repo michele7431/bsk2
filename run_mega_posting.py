@@ -31,6 +31,36 @@ def table(db,name,create=False):
         db["tables"][name]={"headers":[],"rows":[]}; key=name
     return db["tables"].get(key) if key else None
 
+def save_db(db):
+    fd, tmp = tempfile.mkstemp(prefix=DB.name+".", suffix=".tmp", dir=str(DB.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(db, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, DB)
+    finally:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+
+def append_event(rowno, handle, result, message):
+    db=load()
+    t=table(db,"PostingEvents",True)
+    wanted=["Run ID","Timestamp UTC","Credentials Row","Handle","Result","Message"]
+    if not t.get("headers"): t["headers"]=wanted
+    else:
+        for h in wanted:
+            if h not in t["headers"]: t["headers"].append(h)
+    ix={str(h).casefold():i for i,h in enumerate(t["headers"])}
+    row=[""]*len(t["headers"])
+    values={"run id":RUN_ID,"timestamp utc":now(),"credentials row":rowno,
+            "handle":handle,"result":result,"message":message}
+    for k,v in values.items(): row[ix[k]]=v
+    t.setdefault("rows",[]).append(row)
+    if len(t["rows"])>5000: t["rows"]=t["rows"][-5000:]
+    save_db(db)
+
 def put_progress(status, total, completed, attempted, successful, skipped, failed,
                  current_row="", handle="", message=""):
     db=load()
@@ -52,17 +82,7 @@ def put_progress(status, total, completed, attempted, successful, skipped, faile
             "skipped":skipped,"failed":failed,"current row":current_row,
             "current handle":handle,"message":message}
     for k,v in values.items(): row[ix[k]]=v
-    fd, tmp = tempfile.mkstemp(prefix=DB.name+".", suffix=".tmp", dir=str(DB.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(db, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp, DB)
-    finally:
-        try: os.unlink(tmp)
-        except FileNotFoundError: pass
+    save_db(db)
 
 def rclone(*args):
     cmd=["rclone"]
@@ -132,6 +152,7 @@ def main():
             skipped+=1; completed+=1
             reason="missing handle" if not handle else f"account status: {status}"
             print(f"SKIP Credentials row {rowno}: {reason}")
+            append_event(rowno,handle,"skipped",reason)
             checkpoint("running",total,completed,attempted,successful,skipped,failed,
                        rowno,handle,reason)
             continue
@@ -144,10 +165,12 @@ def main():
         result=subprocess.run([sys.executable,"-u",POSTER,"--once"],env=env)
         attempted+=1; completed+=1
         if result.returncode==0:
-            successful+=1; message=f"Completed @{handle}"
+            successful+=1; message=f"Completed @{handle}"; event_result="completed"
         else:
             failed+=1; message=f"Poster returned exit code {result.returncode} for @{handle}; database checkpoint retained."
+            event_result="failed"
             print("WARNING:",message)
+        append_event(rowno,handle,event_result,message)
         # Re-read after child process: the poster has already atomically saved
         # all row-level status, post, report, and analytics changes.
         checkpoint("running",total,completed,attempted,successful,skipped,failed,
