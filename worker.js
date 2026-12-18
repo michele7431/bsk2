@@ -1,6 +1,7 @@
 const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET,POST,PUT,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-API-Key"};
 const PREFIX="db:v1:table:";
 const META_KEY="db:v1:meta";
+const DIRTY_KEY="db:v1:dirty";
 const json=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const err=(m,s=400)=>json({error:m},s);
 function authorized(req,env){const got=req.headers.get("X-API-Key")||(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");return !!env.POSTER_API_KEY&&got===env.POSTER_API_KEY;}
@@ -12,6 +13,8 @@ function parseRange(range){
  const a=co(parts[0]),b=co(parts[1]||parts[0]);return {table,c1:a.c||1,r1:a.r||1,c2:b.c,r2:b.r};
 }
 const keyFor=n=>PREFIX+encodeURIComponent(String(n));
+async function getDirty(env){return (await env.SETTINGS.get(DIRTY_KEY,"json"))||{};}
+async function markDirty(env,n){const d=await getDirty(env);d[n]=crypto.randomUUID();await env.SETTINGS.put(DIRTY_KEY,JSON.stringify(d));return d[n];}
 async function getNames(env){
  const meta=await env.SETTINGS.get(META_KEY,"json");
  if(Array.isArray(meta?.tables))return meta.tables;
@@ -34,6 +37,7 @@ function toRows(table){return (table.rows||[]).map((data,i)=>({row_num:i+2,data:
 async function saveTable(env,n,table){
  if(!env.SETTINGS)throw Error("Cloudflare KV binding SETTINGS is missing");
  const value={headers:Array.isArray(table.headers)?table.headers:[],rows:Array.isArray(table.rows)?table.rows:[]};
+ await markDirty(env,n);
  const bytes=new TextEncoder().encode(JSON.stringify(value)).byteLength;
  if(bytes>25*1024*1024)throw Error("Table "+n+" exceeds Cloudflare KV's 25 MiB value limit");
  await env.SETTINGS.put(keyFor(n),JSON.stringify(value));
@@ -122,13 +126,15 @@ export default {async fetch(req,env){
   if(p==="/api/admin/row"&&req.method==="PUT"){const b=await req.json(),t=await getTable(env,b.table),rows=toRows(t),hit=rows.find(x=>x.row_num===Number(b.row_num));if(!hit)return err("Row not found",404);hit.data=Array.isArray(b.data)?b.data:[];await saveTable(env,b.table,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({ok:true,megaSync:sync});}
   if(p==="/api/admin/row"&&req.method==="DELETE"){const b=await req.json(),t=await getTable(env,b.table),rows=toRows(t);if(!rows.some(x=>x.row_num===Number(b.row_num)))return err("Row not found",404);rows.splice(rows.findIndex(x=>x.row_num===Number(b.row_num)),1);await saveTable(env,b.table,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({ok:true,megaSync:sync});}
   if(p==="/api/admin/replace-table"&&req.method==="POST"){const b=await req.json();if(!b.table||!Array.isArray(b.rows))return err("Invalid replacement table");const t=await getTable(env,b.table);await saveTable(env,b.table,{headers:t.headers,rows:b.rows});const sync=await dispatchMegaSync(env);return json({rows:b.rows.length,megaSync:sync});}
-  if(p==="/api/admin/export"&&req.method==="GET"){const tables=await allTables(env);return json({schemaVersion:1,tables,exportedAt:new Date().toISOString(),storage:"cloudflare-kv"});}
+  if(p==="/api/admin/export"&&req.method==="GET"){const tables=await allTables(env),tableVersions=await getDirty(env);return json({schemaVersion:1,tables,tableVersions,exportedAt:new Date().toISOString(),storage:"cloudflare-kv"});}
+  if(p==="/api/admin/mark-synced"&&req.method==="POST"){const b=await req.json(),versions=b?.tableVersions||{},dirty=await getDirty(env);let cleared=0;for(const [n,v] of Object.entries(versions)){if(dirty[n]===v){delete dirty[n];cleared++;}}if(Object.keys(dirty).length)await env.SETTINGS.put(DIRTY_KEY,JSON.stringify(dirty));else await env.SETTINGS.delete(DIRTY_KEY);return json({ok:true,cleared,remaining:Object.keys(dirty).length});}
   if((p==="/api/admin/sync"||p==="/api/admin/import")&&req.method==="POST"){
    const b=await req.json();if(!b?.tables||typeof b.tables!=="object")return err("Invalid database export");
    const entries=Object.entries(b.tables);for(const [n,t] of entries){if(!Array.isArray(t.headers)||!Array.isArray(t.rows))return err("Invalid table "+n);const bytes=new TextEncoder().encode(JSON.stringify(t)).byteLength;if(bytes>25*1024*1024)return err("Table "+n+" exceeds the 25 MiB KV value limit",413);}
-   await Promise.all(entries.map(([n,t])=>env.SETTINGS.put(keyFor(n),JSON.stringify({headers:t.headers,rows:t.rows}))));
-   const names=entries.map(([n])=>n);await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));
-   return json({ok:true,mode:"kv-snapshot",tables:names.length,rows:entries.reduce((s,[,t])=>s+t.rows.length,0),storage:"cloudflare-kv"});
+   const dirty=await getDirty(env),skipped=[];const writable=entries.filter(([n])=>{if(dirty[n]){skipped.push(n);return false;}return true;});
+   await Promise.all(writable.map(([n,t])=>env.SETTINGS.put(keyFor(n),JSON.stringify({headers:t.headers,rows:t.rows}))));
+   const previous=await getNames(env),names=[...new Set([...entries.map(([n])=>n),...previous.filter(n=>dirty[n])])];await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));
+   return json({ok:true,mode:"kv-snapshot",tables:names.length,rows:entries.reduce((s,[,t])=>s+t.rows.length,0),skippedDirtyTables:skipped,storage:"cloudflare-kv"});
   }
   return err("Not found",404);
  }catch(e){return err(e?.message||"Internal error",500);}
