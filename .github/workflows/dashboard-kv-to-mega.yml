@@ -58,7 +58,7 @@ jobs:
                   raise SystemExit("Invalid KV table: "+name)
           with open("database.json","w",encoding="utf-8") as f:
               json.dump(data,f,ensure_ascii=False,indent=2)
-              f.write("\\n")
+              f.write("\n")
           print("Validated KV snapshot:",len(data["tables"]),"tables; Credentials:",len(creds["rows"]))
           PY
       - name: Back up canonical MEGA database and save dashboard changes
