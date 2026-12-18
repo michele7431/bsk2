@@ -194,6 +194,7 @@ jobs:
           python -m py_compile bsky_poster_mega.py run_mega_posting.py dashboard_export.py
 
       - name: Deploy dashboard UI (one deployment; live data continues polling during future runs)
+        continue-on-error: true
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
