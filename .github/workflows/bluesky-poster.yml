@@ -1,6 +1,18 @@
 name: Bluesky Poster (MEGA JSON · Live Dashboard)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/bluesky-poster.yml"
+      - "run_mega_posting.py"
+      - "dashboard_export.py"
+      - "dashboard.html"
+      - "poster_migrate.py"
+      - "bsky_poster.py"
+      - "workflow_db.py"
+      - "mega_storage.py"
+      - "requirements.txt"
   workflow_dispatch:
     inputs:
       start_row:
@@ -59,7 +71,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile MEGA workflow and run regression tests
+        run: |
+          set -euo pipefail
+          python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
+          python -m py_compile bsky_poster.py bsky_poster_mega.py poster_migrate.py mega_storage.py dashboard_export.py workflow_db.py run_mega_posting.py
+          python test_workflow_db.py
+
   post:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
