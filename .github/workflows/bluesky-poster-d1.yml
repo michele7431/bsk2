@@ -59,6 +59,10 @@ jobs:
           echo "POST_INTERVAL_MIN=$POST_INTERVAL_MIN" >> "$GITHUB_ENV"
           echo "POST_INTERVAL_MAX=$POST_INTERVAL_MAX" >> "$GITHUB_ENV"
           echo "ACCOUNT_ROWS=$ACCOUNT_ROWS" >> "$GITHUB_ENV"
+          mkdir -p sessions
+          if rclone --config "$RUNNER_TEMP/rclone.conf" lsf "mega1:BlueskyPoster" | grep -Fxq "sessions/"; then
+            rclone --config "$RUNNER_TEMP/rclone.conf" copy "mega1:BlueskyPoster/sessions" sessions
+          fi
       - name: Generate D1-backed poster
         run: python poster_migrate_d1.py
       - name: Run selected accounts sequentially
