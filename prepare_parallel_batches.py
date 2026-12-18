@@ -30,8 +30,8 @@ def safe_handle(handle):
 
 def main():
     start = int(os.environ["START_ROW"])
-    end = int(os.environ["END_ROW"])
     size = int(os.environ["BATCH_SIZE"])
+    end = int(os.environ.get("END_ROW", start + int(os.environ.get("BATCH_COUNT", "19")) * size - 1))
     if start < 1 or end < start or size < 1:
         raise SystemExit("Invalid start/end/batch size.")
 
