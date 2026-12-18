@@ -1,0 +1,71 @@
+name: Save dashboard KV changes to MEGA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialize with the posting workflow so dashboard edits cannot race a posting merge.
+concurrency:
+  group: bluesky-poster-mega-json
+  cancel-in-progress: false
+
+jobs:
+  save-dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STATE_REMOTE: mega1
+      MEGA_FOLDER: BlueskyPoster
+      POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+      RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rclone and Python requests
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          python -m pip install --quiet requests
+      - name: Configure and validate MEGA
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF secret"; exit 1; }
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG_PATH"
+          chmod 600 "$RCLONE_CONFIG_PATH"
+          rclone --config "$RCLONE_CONFIG_PATH" lsf "$STATE_REMOTE:$MEGA_FOLDER" >/dev/null
+      - name: Export and validate latest dashboard KV snapshot
+        env:
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$POSTER_API_KEY" || { echo "::error::Missing POSTER_API_KEY secret"; exit 1; }
+          python - <<'PY'
+          import json, os, requests
+          base=os.environ["POSTER_API_URL"].rstrip("/")
+          r=requests.get(base+"/api/admin/export",headers={"X-API-Key":os.environ["POSTER_API_KEY"]},timeout=600)
+          r.raise_for_status()
+          data=r.json()
+          if not isinstance(data.get("tables"),dict) or not data["tables"]:
+              raise SystemExit("KV snapshot is empty; refusing to overwrite MEGA.")
+          creds=next((v for k,v in data["tables"].items() if k.casefold()=="credentials"),None)
+          if not creds or not creds.get("headers") or not creds.get("rows"):
+              raise SystemExit("KV Credentials are missing; refusing to overwrite MEGA.")
+          for name,table in data["tables"].items():
+              if not isinstance(table.get("headers"),list) or not isinstance(table.get("rows"),list):
+                  raise SystemExit("Invalid KV table: "+name)
+          with open("database.json","w",encoding="utf-8") as f:
+              json.dump(data,f,ensure_ascii=False,indent=2)
+              f.write("\\n")
+          print("Validated KV snapshot:",len(data["tables"]),"tables; Credentials:",len(creds["rows"]))
+          PY
+      - name: Back up canonical MEGA database and save dashboard changes
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          rclone --config "$RCLONE_CONFIG_PATH" mkdir "$STATE_REMOTE:$MEGA_FOLDER/backups"
+          rclone --config "$RCLONE_CONFIG_PATH" copyto "$STATE_REMOTE:$MEGA_FOLDER/database.json" "$STATE_REMOTE:$MEGA_FOLDER/backups/database-before-dashboard-$stamp.json"
+          rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/database.json"
+          echo "Dashboard changes saved to canonical MEGA database."
