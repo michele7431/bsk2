@@ -15,6 +15,13 @@ async function getTable(db,n){
  const r=await db.prepare("SELECT row_num,row_json FROM poster_rows WHERE table_name=? ORDER BY row_num").bind(n).all();
  return {headers:JSON.parse(m.headers||"[]"),rows:(r.results||[]).map(x=>({row_num:x.row_num,data:JSON.parse(x.row_json||"[]")}))};
 }
+async function overlaySettingValues(table,env){
+ if(!env.SETTINGS||String(table?.headers?.[0]||"").toLowerCase()!=="key")return table;
+ const valueIndex=table.headers.findIndex(x=>String(x).trim().toLowerCase()==="value");
+ if(valueIndex<0)return table;
+ await Promise.all((table.rows||[]).map(async row=>{const value=await env.SETTINGS.get("row:"+row.row_num);if(value!==null){while(row.data.length<=valueIndex)row.data.push("");row.data[valueIndex]=value;}}));
+ return table;
+}
 async function writeRange(db,range,values,append=false){
  const p=parseRange(range);await ensureTable(db,p.table);const t=await getTable(db,p.table),stmts=[];
  if(append){let next=t.rows.reduce((m,x)=>Math.max(m,x.row_num),1)+1;for(const row of values||[])stmts.push(db.prepare("INSERT INTO poster_rows(table_name,row_num,row_json) VALUES(?,?,?) ON CONFLICT(table_name,row_num) DO UPDATE SET row_json=excluded.row_json").bind(p.table,next++,JSON.stringify(row)));}
@@ -45,7 +52,22 @@ export default {async fetch(req,env){
   if(p==="/api/sheets/spreadsheets:batchUpdate"&&req.method==="POST"){const b=await req.json();for(const x of b.requests||[])if(x.addSheet?.properties?.title)await ensureTable(db,x.addSheet.properties.title);return json({replies:[]});}
   if(p==="/api/admin/workflows"&&req.method==="GET"){const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/runs?per_page=20",{headers:{"Accept":"application/vnd.github+json","User-Agent":"bluesky-poster-dashboard"}});if(!r.ok)return err("GitHub Actions API returned "+r.status,502);const x=await r.json();return json({workflow_runs:(x.workflow_runs||[]).map(w=>({id:w.id,name:w.name,path:w.path,head_branch:w.head_branch,created_at:w.created_at,status:w.status,conclusion:w.conclusion,html_url:w.html_url}))});}
   if(p==="/api/admin/summary"&&req.method==="GET"){const q=await db.prepare("SELECT table_name,(SELECT COUNT(*) FROM poster_rows r WHERE r.table_name=t.table_name) n FROM poster_tables t").all(),a=q.results||[],names=a.map(x=>x.table_name),rows=a.reduce((s,x)=>s+x.n,0);async function count(n,h){const name=names.find(x=>x.toLowerCase()===n);if(!name)return 0;const t=await getTable(db,name),i=t.headers.findIndex(x=>String(x).toLowerCase()===h);return t.rows.filter(x=>i>=0&&x.data[i]).length;}return json({tables:names.length,tableNames:names,rows,accounts:await count("credentials","bsky_handle"),posts:await count("postplan","file name")});}
-  if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");const t=await getTable(db,n);return json({headers:t.headers,rows:t.rows});}
+  if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");const t=await getTable(db,n);if(n.toLowerCase()==="settings")await overlaySettingValues(t,env);return json({headers:t.headers,rows:t.rows});}
+  if(p==="/api/admin/setting"&&req.method==="POST"){
+   if(!env.SETTINGS)return err("Settings KV binding is not configured",503);
+   if(!env.GITHUB_TOKEN)return err("GitHub token is not configured on the Worker",503);
+   const b=await req.json(),rowNum=Number(b.row_num),value=String(b.value??""),key=String(b.key??"").trim();
+   if(!Number.isInteger(rowNum)||rowNum<2||!key)return err("Invalid setting row or key");
+   const settings=await getTable(db,"Settings"),row=settings.rows.find(x=>x.row_num===rowNum);
+   if(!row||String(row.data?.[0]??"").trim()!==key)return err("Setting row changed; refresh the dashboard and try again",409);
+   const kvKey="row:"+rowNum,previous=await env.SETTINGS.get(kvKey);
+   await env.SETTINGS.put(kvKey,value);
+   try{
+    const response=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/dashboard-settings.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{row_num:String(rowNum),setting_key:key,value}})});
+    if(!response.ok)throw Error("GitHub Actions dispatch failed ("+response.status+"): "+(await response.text()).slice(0,300));
+   }catch(e){if(previous===null)await env.SETTINGS.delete(kvKey);else await env.SETTINGS.put(kvKey,previous);throw e;}
+   return json({ok:true,queued:true,row_num:rowNum,value});
+  }
   if(p==="/api/admin/bulk"&&req.method==="POST"){
    const b=await req.json(),name=String(b.table||""),incoming=Array.isArray(b.rows)?b.rows:[],mode=["skip","update","add"].includes(b.duplicateMode)?b.duplicateMode:"skip";
    if(!name||!incoming.length)return err("Choose a table and provide at least one row");
