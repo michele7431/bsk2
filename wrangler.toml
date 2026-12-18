@@ -1,0 +1,13 @@
+name = "bluesky-poster-api"
+main = "worker.js"
+compatibility_date = "2026-12-18"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bluesky-poster-db"
+database_id = "85384740-8e4a-46d2-92dd-176c132af373"
+migrations_dir = "migrations"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"

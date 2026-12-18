@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS poster_tables (table_name TEXT PRIMARY KEY, headers TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS poster_rows (table_name TEXT NOT NULL, row_num INTEGER NOT NULL, row_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (table_name,row_num), FOREIGN KEY (table_name) REFERENCES poster_tables(table_name) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_poster_rows_table ON poster_rows(table_name,row_num);
