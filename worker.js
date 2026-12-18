@@ -37,10 +37,10 @@ function toRows(table){return (table.rows||[]).map((data,i)=>({row_num:i+2,data:
 async function saveTable(env,n,table){
  if(!env.SETTINGS)throw Error("Cloudflare KV binding SETTINGS is missing");
  const value={headers:Array.isArray(table.headers)?table.headers:[],rows:Array.isArray(table.rows)?table.rows:[]};
- await markDirty(env,n);
- const bytes=new TextEncoder().encode(JSON.stringify(value)).byteLength;
+ const serialized=JSON.stringify(value),bytes=new TextEncoder().encode(serialized).byteLength;
  if(bytes>25*1024*1024)throw Error("Table "+n+" exceeds Cloudflare KV's 25 MiB value limit");
- await env.SETTINGS.put(keyFor(n),JSON.stringify(value));
+ await markDirty(env,n);
+ await env.SETTINGS.put(keyFor(n),serialized);
  const names=await getNames(env);if(!names.some(x=>x.toLowerCase()===String(n).toLowerCase()))names.push(n);
  await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));
 }
