@@ -90,6 +90,29 @@ export default {async fetch(req,env){
   if(p==="/api/admin/row"&&req.method==="DELETE"){const b=await req.json();await db.prepare("DELETE FROM poster_rows WHERE table_name=? AND row_num=?").bind(b.table,b.row_num).run();return json({ok:true});}
   if(p==="/api/admin/replace-table"&&req.method==="POST"){const b=await req.json();await ensureTable(db,b.table);await db.prepare("DELETE FROM poster_rows WHERE table_name=?").bind(b.table).run();const a=(b.rows||[]).map((x,i)=>db.prepare("INSERT INTO poster_rows(table_name,row_num,row_json) VALUES(?,?,?)").bind(b.table,i+2,JSON.stringify(x)));for(let i=0;i<a.length;i+=90)await db.batch(a.slice(i,i+90));return json({rows:a.length});}
   if(p==="/api/admin/export"&&req.method==="GET"){const q=await db.prepare("SELECT table_name FROM poster_tables ORDER BY table_name").all(),tables={};for(const x of q.results||[]){const t=await getTable(db,x.table_name);tables[x.table_name]={headers:t.headers,rows:t.rows.map(r=>r.data)};}return json({schemaVersion:1,tables,exportedAt:new Date().toISOString()});}
+  if(p==="/api/admin/sync"&&req.method==="POST"){
+   const b=await req.json();if(!b?.tables||typeof b.tables!=="object")return err("Invalid database export");
+   let inserted=0,updated=0,deleted=0,unchanged=0,headerUpdates=0;
+   for(const [n,t] of Object.entries(b.tables)){
+    if(!Array.isArray(t.headers)||!Array.isArray(t.rows))return err("Invalid table "+n);
+    await ensureTable(db,n);
+    const meta=await db.prepare("SELECT headers FROM poster_tables WHERE table_name=?").bind(n).first();
+    const incomingHeaders=JSON.stringify(t.headers);
+    if((meta?.headers||"[]")!==incomingHeaders){await db.prepare("UPDATE poster_tables SET headers=?,updated_at=datetime('now') WHERE table_name=?").bind(incomingHeaders,n).run();headerUpdates++;}
+    const current=await db.prepare("SELECT row_num,row_json FROM poster_rows WHERE table_name=? ORDER BY row_num").bind(n).all();
+    const byRow=new Map((current.results||[]).map(x=>[x.row_num,x.row_json]));
+    const stmts=[];
+    for(let i=0;i<t.rows.length;i++){
+     const rowNum=i+2,rowJson=JSON.stringify(t.rows[i]),old=byRow.get(rowNum);
+     if(old===undefined){stmts.push(db.prepare("INSERT INTO poster_rows(table_name,row_num,row_json) VALUES(?,?,?)").bind(n,rowNum,rowJson));inserted++;}
+     else {let same=false;try{same=JSON.stringify(JSON.parse(old))===rowJson;}catch{}if(same)unchanged++;else{stmts.push(db.prepare("UPDATE poster_rows SET row_json=? WHERE table_name=? AND row_num=?").bind(rowJson,n,rowNum));updated++;}}
+    }
+    const lastRow=t.rows.length+1;
+    if((current.results||[]).some(x=>x.row_num>lastRow)){stmts.push(db.prepare("DELETE FROM poster_rows WHERE table_name=? AND row_num>?").bind(n,lastRow));deleted+=(current.results||[]).filter(x=>x.row_num>lastRow).length;}
+    for(let i=0;i<stmts.length;i+=90)await db.batch(stmts.slice(i,i+90));
+   }
+   return json({ok:true,mode:"incremental",inserted,updated,deleted,unchanged,headerUpdates});
+  }
   if(p==="/api/admin/import"&&req.method==="POST"){const b=await req.json();if(!b?.tables||typeof b.tables!=="object")return err("Invalid database export");for(const [n,t] of Object.entries(b.tables)){if(!Array.isArray(t.headers)||!Array.isArray(t.rows))return err("Invalid table "+n);await ensureTable(db,n);await db.prepare("UPDATE poster_tables SET headers=?,updated_at=datetime('now') WHERE table_name=?").bind(JSON.stringify(t.headers),n).run();await db.prepare("DELETE FROM poster_rows WHERE table_name=?").bind(n).run();const a=t.rows.map((x,i)=>db.prepare("INSERT INTO poster_rows(table_name,row_num,row_json) VALUES(?,?,?)").bind(n,i+2,JSON.stringify(x)));for(let i=0;i<a.length;i+=90)await db.batch(a.slice(i,i+90));}return json({ok:true,importedTables:Object.keys(b.tables).length});}
   return err("Not found",404);
  }catch(e){return err(e?.message||"Internal error",500);}
