@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Single-runner MEGA posting coordinator with durable per-account checkpoints."""
 from __future__ import annotations
-import json, os, random, subprocess, sys, time
+import json, os, random, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -52,7 +52,17 @@ def put_progress(status, total, completed, attempted, successful, skipped, faile
             "skipped":skipped,"failed":failed,"current row":current_row,
             "current handle":handle,"message":message}
     for k,v in values.items(): row[ix[k]]=v
-    DB.write_text(json.dumps(db,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(prefix=DB.name+".", suffix=".tmp", dir=str(DB.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(db, stream, ensure_ascii=False, indent=2)
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, DB)
+    finally:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
 
 def rclone(*args):
     cmd=["rclone"]
