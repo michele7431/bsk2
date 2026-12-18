@@ -6,7 +6,7 @@ API_KEY=os.getenv("POSTER_API_KEY","")
 TIMEOUT=int(os.getenv("POSTER_API_TIMEOUT","60"))
 class HttpError(Exception):
  def __init__(self,response):
-  self.resp=response;self.content=response.content;super().__init__(f"Poster API HTTP {response.status_code}: {response.text[:500]}")
+  self.resp=type("RespStatus",(),{"status":response.status_code})();self.content=response.content;super().__init__(f"Poster API HTTP {response.status_code}: {response.text[:500]}")
 def _request(path,method="GET",payload=None,params=None):
  if not API_URL:raise RuntimeError("POSTER_API_URL is required")
  if not API_KEY:raise RuntimeError("POSTER_API_KEY is required")
