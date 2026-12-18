@@ -1,4 +1,5 @@
 name = "bluesky-poster-api"
+account_id = "c6cc692d0526756901635622c2d479f3"
 main = "worker.js"
 compatibility_date = "2026-12-18"
 
