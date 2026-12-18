@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T12:43:02.872303+00:00",
+  "generatedAt": "2026-12-18T12:43:10.981166+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -46057,8 +46057,8 @@
       "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
       "repository": "michele7431/bsk2",
       "sha": "13358c71cc54bf52c6724d5adde967d97bbbc24e",
-      "updatedAt": "2026-12-18T12:43:02.872270+00:00",
-      "status": "starting",
+      "updatedAt": "2026-12-18T12:43:10.981132+00:00",
+      "status": "running",
       "url": "https://github.com/michele7431/bsk2/actions/runs/50297455433"
     },
     {
@@ -46184,18 +46184,18 @@
   ],
   "runProgress": {
     "runId": "50297455433",
-    "status": "starting",
+    "status": "running",
     "startedAt": "2026-12-18T12:43:02.112846+00:00",
-    "updatedAt": "2026-12-18T12:43:02.332586+00:00",
+    "updatedAt": "2026-12-18T12:43:10.531432+00:00",
     "total": 180,
     "completed": 0,
     "attempted": 0,
     "successful": 0,
     "skipped": 0,
     "failed": 0,
-    "currentRow": "",
-    "currentHandle": "",
-    "message": "Database restored from MEGA; posting run initialized."
+    "currentRow": "11",
+    "currentHandle": "judyeasterling.bsky.social",
+    "message": "Starting @judyeasterling.bsky.social"
   },
   "planSummary": {
     "postPlan": {
