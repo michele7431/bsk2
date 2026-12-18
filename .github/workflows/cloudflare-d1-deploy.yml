@@ -24,6 +24,18 @@ jobs:
           node-version: "22"
       - name: Install Wrangler
         run: npm install --global wrangler@4
+      - name: Validate dashboard JavaScript
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("public/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+          if not scripts:
+              raise SystemExit("No inline dashboard script found")
+          Path("/tmp/dashboard.js").write_text("\\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/dashboard.js
       # D1 schema was applied and verified directly in the target database.
       - name: Deploy Worker and dashboard
         env:
