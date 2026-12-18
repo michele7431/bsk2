@@ -63,16 +63,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
-      STATE_REMOTE: \${{ inputs.state_remote_name }}
-      MEDIA_REMOTE_BASE: \${{ inputs.media_remote_base }}
-      MEGA_FOLDER: \${{ inputs.mega_folder }}
-      START_ROW: \${{ inputs.start_row }}
-      BATCH_COUNT: \${{ inputs.batch_count }}
-      BATCH_SIZE: \${{ inputs.batch_size }}
-      POST_INTERVAL_MIN: \${{ inputs.post_interval_min || 7 }}
-      POST_INTERVAL_MAX: \${{ inputs.post_interval_max || 15 }}
-      SESSION_ENCRYPTION_KEY: \${{ secrets.SESSION_ENCRYPTION_KEY }}
-      RCLONE_CONFIG_PATH: \${{ runner.temp }}/rclone.conf
+      STATE_REMOTE: ${{ inputs.state_remote_name }}
+      MEDIA_REMOTE_BASE: ${{ inputs.media_remote_base }}
+      MEGA_FOLDER: ${{ inputs.mega_folder }}
+      START_ROW: ${{ inputs.start_row }}
+      BATCH_COUNT: ${{ inputs.batch_count }}
+      BATCH_SIZE: ${{ inputs.batch_size }}
+      POST_INTERVAL_MIN: ${{ inputs.post_interval_min || 7 }}
+      POST_INTERVAL_MAX: ${{ inputs.post_interval_max || 15 }}
+      SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+      RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
       MEGA_DB_PATH: database.json
       MEGA_SESSION_DIR: sessions
       GITHUB_RUN_STATUS: in_progress
@@ -97,7 +97,7 @@ jobs:
 
       - name: Configure MEGA and validate secrets
         env:
-          RCLONE_CONF: \${{ secrets.RCLONE_CONF }}
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
           set -euo pipefail
           test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF secret"; exit 1; }
@@ -145,8 +145,8 @@ jobs:
 
       - name: Apply requested account pause or re-enable changes
         env:
-          ACCOUNT_ACTION: \${{ inputs.account_action }}
-          ACCOUNT_ROWS: \${{ inputs.account_rows }}
+          ACCOUNT_ACTION: ${{ inputs.account_action }}
+          ACCOUNT_ROWS: ${{ inputs.account_rows }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -194,14 +194,14 @@ jobs:
 
       - name: Process accounts sequentially and checkpoint MEGA + live dashboard after every account
         env:
-          RCLONE_REMOTE_NAME: \${{ inputs.media_remote_base }}
+          RCLONE_REMOTE_NAME: ${{ inputs.media_remote_base }}
         run: python -u run_mega_posting.py
 
       - name: Deploy dashboard UI (one deployment; live data continues polling during future runs)
         env:
-          VERCEL_TOKEN: \${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: \${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: \${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
           set -euo pipefail
           if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
