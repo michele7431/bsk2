@@ -98,7 +98,7 @@ def merge_table(name, base_table, current_table, incoming_table, conflicts, allo
     ir = inc.get("rows", [])
 
     # Append-only logs are merged by unique full-row content.
-    if name.strip().lower() in ("report", "postanalytics"):
+    if name.strip().lower() in ("report", "postanalytics", "postingevents", "postingprogress"):
         seen = {json.dumps(row, sort_keys=True, ensure_ascii=False) for row in cr}
         for row in ir[len(br):]:
             key = json.dumps(row, sort_keys=True, ensure_ascii=False)
