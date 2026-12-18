@@ -37,7 +37,31 @@ jobs:
         run: |
           curl -fsSL https://rclone.org/install.sh | sudo bash
           python -m pip install requests
+      - name: Protect existing D1 data from automatic re-import
+        id: import_guard
+        if: ${{ github.event_name == 'workflow_run' }}
+        env:
+          POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, requests
+          base=os.environ["POSTER_API_URL"].rstrip("/")
+          key=os.environ["POSTER_API_KEY"]
+          response=requests.get(base+"/api/admin/summary",headers={"X-API-Key":key},timeout=60)
+          response.raise_for_status()
+          summary=response.json()
+          rows=int(summary.get("rows",0))
+          if rows:
+              print(f"D1 already contains {rows} rows; skipping automatic MEGA import to protect live changes.")
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("skip=true\\n")
+          else:
+              print("D1 is empty; first import may proceed.")
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("skip=false\\n")
+          PY
       - name: Restore source database from MEGA
+        if: ${{ steps.import_guard.outputs.skip != 'true' }}
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
           REMOTE: ${{ inputs.state_remote_name || 'mega1' }}
@@ -50,6 +74,7 @@ jobs:
           rclone --config "$RUNNER_TEMP/rclone.conf" copyto "$REMOTE:$MEGA_FOLDER/database.json" database.json
           test -s database.json
       - name: Import and verify all tables against MEGA source
+        if: ${{ steps.import_guard.outputs.skip != 'true' }}
         env:
           POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
           POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
