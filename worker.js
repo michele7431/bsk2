@@ -46,6 +46,23 @@ export default {async fetch(req,env){
   if(p==="/api/admin/workflows"&&req.method==="GET"){const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/runs?per_page=20",{headers:{"Accept":"application/vnd.github+json","User-Agent":"bluesky-poster-dashboard"}});if(!r.ok)return err("GitHub Actions API returned "+r.status,502);const x=await r.json();return json({workflow_runs:(x.workflow_runs||[]).map(w=>({id:w.id,name:w.name,path:w.path,head_branch:w.head_branch,created_at:w.created_at,status:w.status,conclusion:w.conclusion,html_url:w.html_url}))});}
   if(p==="/api/admin/summary"&&req.method==="GET"){const q=await db.prepare("SELECT table_name,(SELECT COUNT(*) FROM poster_rows r WHERE r.table_name=t.table_name) n FROM poster_tables t").all(),a=q.results||[],names=a.map(x=>x.table_name),rows=a.reduce((s,x)=>s+x.n,0);async function count(n,h){const name=names.find(x=>x.toLowerCase()===n);if(!name)return 0;const t=await getTable(db,name),i=t.headers.findIndex(x=>String(x).toLowerCase()===h);return t.rows.filter(x=>i>=0&&x.data[i]).length;}return json({tables:names.length,tableNames:names,rows,accounts:await count("credentials","bsky_handle"),posts:await count("postplan","file name")});}
   if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");const t=await getTable(db,n);return json({headers:t.headers,rows:t.rows});}
+  if(p==="/api/admin/bulk"&&req.method==="POST"){
+   const b=await req.json(),name=String(b.table||""),incoming=Array.isArray(b.rows)?b.rows:[],mode=["skip","update","add"].includes(b.duplicateMode)?b.duplicateMode:"skip";
+   if(!name||!incoming.length)return err("Choose a table and provide at least one row");
+   const t=await getTable(db,name),keyName=String(b.key||""),ki=t.headers.findIndex(h=>String(h).trim().toLowerCase()===keyName.toLowerCase());
+   if(ki<0)return err("Duplicate-check column not found: "+keyName);
+   const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase(),existing=new Map();
+   for(const r of t.rows){const k=norm(r.data[ki]);if(k&&!existing.has(k))existing.set(k,r);}
+   let next=t.rows.reduce((m,x)=>Math.max(m,x.row_num),1)+1,added=0,updated=0,skipped=0,stmts=[];
+   for(const raw of incoming){const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??""),k=norm(row[ki]);if(!k){skipped++;continue;}
+    const hit=existing.get(k);
+    if(hit&&mode==="skip"){skipped++;continue;}
+    if(hit&&mode==="update"){const merged=[...hit.data];for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)merged[i]=row[i];stmts.push(db.prepare("UPDATE poster_rows SET row_json=? WHERE table_name=? AND row_num=?").bind(JSON.stringify(merged),name,hit.row_num));hit.data=merged;updated++;continue;}
+    stmts.push(db.prepare("INSERT INTO poster_rows(table_name,row_num,row_json) VALUES(?,?,?)").bind(name,next++,JSON.stringify(row)));added++;if(!hit)existing.set(k,{data:row,row_num:next-1});
+   }
+   for(let i=0;i<stmts.length;i+=90)await db.batch(stmts.slice(i,i+90));
+   return json({added,updated,skipped,total:incoming.length});
+  }
   if(p==="/api/admin/row"&&req.method==="POST"){const b=await req.json();await ensureTable(db,b.table);const t=await getTable(db,b.table),n=t.rows.reduce((m,x)=>Math.max(m,x.row_num),1)+1;await db.prepare("INSERT INTO poster_rows(table_name,row_num,row_json) VALUES(?,?,?)").bind(b.table,n,JSON.stringify(b.data||[])).run();return json({row_num:n},201);}
   if(p==="/api/admin/row"&&req.method==="PUT"){const b=await req.json();await db.prepare("UPDATE poster_rows SET row_json=? WHERE table_name=? AND row_num=?").bind(JSON.stringify(b.data||[]),b.table,b.row_num).run();return json({ok:true});}
   if(p==="/api/admin/row"&&req.method==="DELETE"){const b=await req.json();await db.prepare("DELETE FROM poster_rows WHERE table_name=? AND row_num=?").bind(b.table,b.row_num).run();return json({ok:true});}
