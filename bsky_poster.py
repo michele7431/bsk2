@@ -2082,26 +2082,38 @@ def load_post_plan(force_refresh=False):
 
     plan_exact = {}
     plan_lower = {}
-    already    = 0
+    already = 0
+    blocked_names = set()
+
+    # If a filename appears more than once in PostPlan, any historical
+    # POSTED / UNCERTAIN / CLAIMED state blocks every row for that filename.
+    # This prevents a blank duplicate row from making an already-used file
+    # eligible again after a successful post or an ambiguous publish timeout.
     for excel_row in range(2, len(values) + 1):
-        fname    = cell(values, excel_row, file_idx)
-        caption  = cell(values, excel_row, caption_idx)
-        hashtags = cell(values, excel_row, hashtags_idx) if hashtags_idx else ""
-        status   = cell(values, excel_row, status_idx) if status_idx else ""
+        fname = cell(values, excel_row, file_idx)
+        status = cell(values, excel_row, status_idx) if status_idx else ""
         if not fname:
             continue
-        # A runner may publish only PostPlan rows allocated to its own batch.
-        # Other rows are explicitly reserved in that runner's isolated snapshot.
-        status_normalized = str(status).strip().upper()
-        if status_normalized.startswith("CLAIMED_") or status_normalized.startswith("UNCERTAIN"):
+        normalized = str(status).strip().upper()
+        if normalized == POSTED_STATUS_VALUE or normalized.startswith("UNCERTAIN") or normalized.startswith("CLAIMED_"):
+            blocked_names.add(str(fname).strip().casefold())
+            if normalized == POSTED_STATUS_VALUE:
+                already += 1
+
+    for excel_row in range(2, len(values) + 1):
+        fname = cell(values, excel_row, file_idx)
+        caption = cell(values, excel_row, caption_idx)
+        hashtags = cell(values, excel_row, hashtags_idx) if hashtags_idx else ""
+        status = cell(values, excel_row, status_idx) if status_idx else ""
+        if not fname or str(fname).strip().casefold() in blocked_names:
             continue
         entry = {"caption": caption, "hashtags": hashtags, "row": excel_row, "status": status}
-        plan_exact[fname]         = entry
-        plan_lower[fname.lower()] = entry
-        if status.lower() == POSTED_STATUS_VALUE:
-            already += 1
+        # Keep the first blank row for a filename; duplicate blank plan rows
+        # must not create multiple independently postable entries.
+        plan_exact.setdefault(fname, entry)
+        plan_lower.setdefault(fname.lower(), entry)
 
-    print(f"Loaded {len(plan_exact)} post-plan rows ({already} already posted).")
+    print(f"Loaded {len(plan_exact)} unique eligible filenames ({already} already posted or blocked).")
     _post_plan_cache = {"exact": plan_exact, "lower": plan_lower}
     return _post_plan_cache
 
