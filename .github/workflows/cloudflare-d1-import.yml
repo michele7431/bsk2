@@ -1,5 +1,8 @@
 name: Import MEGA database into Cloudflare D1
 on:
+  workflow_run:
+    workflows: ["Deploy Bluesky Poster API (Cloudflare D1)"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       confirm_import:
@@ -22,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import:
-    if: ${{ inputs.confirm_import }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm_import) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -37,8 +40,8 @@ jobs:
       - name: Restore source database from MEGA
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
-          REMOTE: ${{ inputs.state_remote_name }}
-          MEGA_FOLDER: ${{ inputs.mega_folder }}
+          REMOTE: ${{ inputs.state_remote_name || 'mega1' }}
+          MEGA_FOLDER: ${{ inputs.mega_folder || 'BlueskyPoster' }}
         run: |
           set -euo pipefail
           test -n "$RCLONE_CONF"
