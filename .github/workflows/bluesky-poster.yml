@@ -127,6 +127,11 @@ jobs:
             rclone --config "$RCLONE_CONFIG_PATH" copy \
               "$STATE_REMOTE:$MEGA_FOLDER/sessions" sessions
           fi
+          if grep -Fxq "dashboard-data.json" "$RUNNER_TEMP/mega-root.txt"; then
+            rclone --config "$RCLONE_CONFIG_PATH" copyto \
+              "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json" dashboard-data.previous.json
+            echo "Previous live dashboard history restored from MEGA."
+          fi
           python workflow_db.py normalize database.json
           python - <<'PY'
           import json
