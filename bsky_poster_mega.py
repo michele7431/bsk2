@@ -414,8 +414,21 @@ def sheets_call(request_factory, budget_seconds=None):
             return result
         except HttpError as exc:
             status = getattr(exc.resp, "status", None)
-            transient = _is_quota_error(exc) or status in (408, 429, 500, 502, 503, 504)
+            body = ""
+            try:
+                body = exc.content.decode("utf-8", "ignore") if isinstance(exc.content, bytes) else str(exc.content)
+            except Exception:
+                body = str(exc)
+            # D1 daily row-write exhaustion is permanent until quota resets.
+            d1_write_limit = "daily row write limit" in body.lower() or (
+                "d1_error" in body.lower() and "row write" in body.lower()
+            )
+            transient = (not d1_write_limit) and (
+                _is_quota_error(exc) or status in (408, 429, 500, 502, 503, 504)
+            )
             if not transient:
+                if d1_write_limit:
+                    print("[storage] D1 daily row-write quota exhausted; stopping retries immediately.")
                 raise
             attempt += 1
             elapsed = time.time() - start
