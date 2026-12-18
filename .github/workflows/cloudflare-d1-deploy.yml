@@ -31,6 +31,10 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
           wrangler d1 migrations apply bluesky-poster-db --remote
+      - name: Deploy Worker and dashboard
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: wrangler deploy
       - name: Configure Worker API key
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -39,7 +43,3 @@ jobs:
           set -euo pipefail
           test -n "$POSTER_API_KEY"
           printf '%s' "$POSTER_API_KEY" | wrangler secret put POSTER_API_KEY
-      - name: Deploy Worker and dashboard
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: wrangler deploy
