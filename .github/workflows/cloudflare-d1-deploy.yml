@@ -1,11 +1,10 @@
-name: Deploy Bluesky Poster API (Cloudflare D1)
+name: Deploy Bluesky Poster API (Cloudflare KV)
 on:
   push:
     branches: [main]
     paths:
       - "worker.js"
       - "wrangler.toml"
-      - "migrations/**"
       - "public/**"
       - ".github/workflows/cloudflare-d1-deploy.yml"
   workflow_dispatch:
@@ -36,7 +35,8 @@ jobs:
           Path("/tmp/dashboard.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/dashboard.js
-      # D1 schema was applied and verified directly in the target database.
+      - name: Validate Worker JavaScript
+        run: node --check worker.js
       - name: Deploy Worker and dashboard
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -49,3 +49,46 @@ jobs:
           set -euo pipefail
           test -n "$POSTER_API_KEY"
           printf '%s' "$POSTER_API_KEY" | wrangler secret put POSTER_API_KEY
+
+      - name: Sync canonical MEGA database into Cloudflare KV
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+          POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+          STATE_REMOTE: mega1
+          MEGA_FOLDER: BlueskyPoster
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF secret"; exit 1; }
+          test -n "$POSTER_API_KEY" || { echo "::error::Missing POSTER_API_KEY secret"; exit 1; }
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          printf '%s\n' "$RCLONE_CONF" > "$RUNNER_TEMP/rclone.conf"
+          chmod 600 "$RUNNER_TEMP/rclone.conf"
+          rclone --config "$RUNNER_TEMP/rclone.conf" copyto "$STATE_REMOTE:$MEGA_FOLDER/database.json" database.json
+          python - <<'PY'
+          import json
+          d=json.load(open("database.json",encoding="utf-8"))
+          if not isinstance(d,dict) or not isinstance(d.get("tables"),dict):
+              raise SystemExit("MEGA database is invalid; refusing KV sync.")
+          c=next((v for k,v in d["tables"].items() if k.casefold()=="credentials"),None)
+          if not c or not c.get("headers") or not c.get("rows"):
+              raise SystemExit("MEGA Credentials are missing; refusing KV sync.")
+          print("Validated",len(d["tables"]),"tables from canonical MEGA database.")
+          PY
+          python -m pip install --quiet requests
+          python - <<'PY'
+          import json,os,requests
+          base=os.environ["POSTER_API_URL"].rstrip("/")
+          headers={"X-API-Key":os.environ["POSTER_API_KEY"]}
+          data=json.load(open("database.json",encoding="utf-8"))
+          r=requests.post(base+"/api/admin/sync",json=data,headers=headers,timeout=600)
+          r.raise_for_status()
+          print("KV sync:",r.json())
+          v=requests.get(base+"/api/admin/export",headers=headers,timeout=600)
+          v.raise_for_status()
+          actual=v.json().get("tables",{})
+          for name,table in data["tables"].items():
+              if name not in actual or actual[name]["headers"]!=table["headers"] or actual[name]["rows"]!=table["rows"]:
+                  raise SystemExit("KV verification mismatch in "+name)
+          print("SUCCESS: all MEGA tables verified in Cloudflare KV.")
+          PY
