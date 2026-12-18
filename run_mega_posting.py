@@ -120,6 +120,8 @@ def publish_dashboard():
 
 STARTED=now()
 def main():
+    if BRANCH != "main":
+        raise SystemExit("Run this workflow from the main branch so the live dashboard feed is updated.")
     db=load()
     creds=table(db,"Credentials")
     if not creds or not creds.get("headers") or not creds.get("rows"):
