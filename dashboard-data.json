@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "generatedAt": "2026-12-18T13:04:54.319200+00:00",
+  "generatedAt": "2026-12-18T13:35:41.672632+00:00",
   "source": "Mega JSON database + public Bluesky analytics",
   "limitations": {
     "saves": "Bluesky public author-feed metrics do not expose reliable bookmark/save counts."
@@ -47444,6 +47444,16 @@
   ],
   "batchHistory": [
     {
+      "runId": "50306095769",
+      "runNumber": "123",
+      "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
+      "repository": "michele7431/bsk2",
+      "sha": "ec9b1a49fc9fbc13d386d61d02e9c286c36af437",
+      "updatedAt": "2026-12-18T13:35:41.672595+00:00",
+      "status": "starting",
+      "url": "https://github.com/michele7431/bsk2/actions/runs/50306095769"
+    },
+    {
       "runId": "50300446249",
       "runNumber": "122",
       "workflow": "Bluesky Poster (MEGA JSON · Live Dashboard)",
@@ -47585,19 +47595,19 @@
     }
   ],
   "runProgress": {
-    "runId": "50300446249",
-    "status": "running",
-    "startedAt": "2026-12-18T13:01:48.205372+00:00",
-    "updatedAt": "2026-12-18T13:04:53.861337+00:00",
+    "runId": "50306095769",
+    "status": "starting",
+    "startedAt": "2026-12-18T13:35:40.873822+00:00",
+    "updatedAt": "2026-12-18T13:35:41.111232+00:00",
     "total": 190,
-    "completed": 3,
-    "attempted": 3,
-    "successful": 3,
+    "completed": 0,
+    "attempted": 0,
+    "successful": 0,
     "skipped": 0,
     "failed": 0,
-    "currentRow": "4",
-    "currentHandle": "shirleyalba98.bsky.social",
-    "message": "Starting @shirleyalba98.bsky.social"
+    "currentRow": "",
+    "currentHandle": "",
+    "message": "Database restored from MEGA; posting run initialized."
   },
   "planSummary": {
     "postPlan": {
