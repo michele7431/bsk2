@@ -192,6 +192,16 @@ jobs:
           set -euo pipefail
           python poster_migrate.py --source bsky_poster.py --output bsky_poster_mega.py
           python -m py_compile bsky_poster_mega.py run_mega_posting.py dashboard_export.py
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html=Path("dashboard.html").read_text(encoding="utf-8")
+          scripts=re.findall(r"<script>(.*?)</script>",html,re.S)
+          if not scripts:
+              raise SystemExit("Dashboard inline JavaScript was not found.")
+          Path("/tmp/dashboard-inline.js").write_text("\n".join(scripts),encoding="utf-8")
+          PY
+          node --check /tmp/dashboard-inline.js
 
       - name: Deploy dashboard UI (one deployment; live data continues polling during future runs)
         continue-on-error: true
