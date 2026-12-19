@@ -466,10 +466,11 @@ export default {async fetch(req,env){
     const canonicalLink=a.link;
     if(String(row[pidx.link]??"").trim()!==canonicalLink){row[pidx.link]=canonicalLink;linkUpdated++;rowChanged=true;}
     // Make a readable display label from the handle. This is generated, not a verified legal name.
-    const rawHandle=a.handle.replace(/^@/,"").replace(/\.bsky\.social$/i,"").split(".")[0];
-    const commonWords=("felicia bridges lilliam morello elise alexander angel wild coastal wifey jo sultry sabel queen princess baby sweet lovely sexy dark blue red pink black white golden silver rose bella luna star moon sky ocean beach honey love official real model girl lady beauty gorgeous glam urban cyber dream little big happy cute hot classy elegant diva fox wolf tiger kitty cat doll summer winter autumn spring crystal ruby diamond pearl velvet sugar spice cherry candy bunny storm fire ice night light dawn dusk cloud rain snow sunshine butterfly magic fairy goddess empress king royal sweetie babe aaron abigail adam adriana alan alex alexander alexandra alice alicia amanda amber amy andrea andrew angela anna anthony ariana ariel ashley audrey austin ava barbara benjamin beth brian brenda brent brooke camila carlos caroline charles charlotte chloe christian christina christopher claire daniel david deborah denise diana donna dorothy edward elizabeth emily emma eric ethan eva evelyn gabriel gabriella george grace hannah harper heather henry isaac isabella jack jacob james jasmine jason jennifer jessica john joseph josephine julia julian karen katherine kayla kevin kimberly laura leah leo leonard lily linda lisa lucas madison maria marie mark mary matthew megan michael michelle natalie nathan nicole olivia pamela patricia paul peter rachel rebecca richard robert rose samantha samuel sandra sara sarah scott sophia stephanie steven susan taylor thomas victoria william zara adams allen anderson bailey baker bennett brown campbell carter clark collins cook cooper cox cruz davis diaz edwards evans foster garcia gomez gonzalez gray green griffin hall harris hayes henderson hill howard hughes jackson james johnson jones kennedy king lee lewis long martin martinez miller mitchell moore morgan morris murphy nelson parker patel perry phillips powell price reed richardson rivera roberts robinson rodriguez rogers ross russell sanders scott simmons smith stewart taylor thomas thompson turner walker ward washington watson white williams wilson wood wright young").split(" ");
+    // Handle is the only identity source. Remove numeric suffixes before dictionary splitting.
+    // Reuse the already bundled WordsNinja dictionary to avoid a second large runtime dependency.
+    const rawHandle=String(a.handle||"").replace(/^@/,"").replace(/\.bsky\.social$/i,"").split(".")[0].replace(/[0-9]+/g,"").replace(/[^a-zA-Z' -]/g," ").trim();
     const splitHandleWords=input=>{
-     const s=String(input??"").replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[._-]+/g," ").replace(/(\d+)/g," $1 ").trim();
+     const s=String(input??"").replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[._-]+/g," ").trim();
      return s.split(/\s+/).flatMap(token=>{
       const w=token.toLowerCase();if(!/^[a-z]{7,}$/.test(w))return [token];
       const memo={};
@@ -477,12 +478,11 @@ export default {async fetch(req,env){
       const parts=segment(0);return parts&&parts.join("")===w?parts:[token];
      });
     };
-    // WordsNinja uses a frequency-ranked English dictionary; add name tokens that are uncommon in general text.
-    const nameWords=commonWords.concat(["felicia","bridges","lilliam","morello","elise","alexander","adrienne","christense","christensen","tanweer","tanvir","michele","michell","alexandra","elizabeth","samantha","isabella","gabriella","jasmine","adriana","camila","natalie","nicole","olivia","patricia","rebecca","sophia","stephanie","victoria","anderson","morello","bridges"]);
-    displayNameSplitter.addWords(nameWords);
     const splitName=displayNameSplitter.splitSentence(rawHandle,{camelCaseSplitter:true,capitalizeFirstLetter:true,joinWords:true}).trim();
-    const generatedHandleName=splitName.includes(" ")?splitName:splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
-    const handleName=generatedHandleName;
+    const cleanNameParts=value=>String(value||"").split(/\s+/).map(word=>word.replace(/^[^a-z]+|[^a-z]+$/gi,"")).filter(word=>/^[a-z]+$/i.test(word)).slice(0,2);
+    let nameParts=cleanNameParts(splitName);
+    if(nameParts.length<2)nameParts=splitHandleWords(rawHandle).flatMap(word=>cleanNameParts(word)).slice(0,2);
+    const handleName=nameParts.map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
     namesFallback++;
     const savedCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
     if(a.credentialRow&&savedCredentialName!==handleName){a.credentialRow[cidx.fullname]=handleName;credentialsNamesUpdated++;}
