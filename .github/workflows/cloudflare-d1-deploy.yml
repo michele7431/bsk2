@@ -93,11 +93,16 @@ jobs:
           data=json.load(open("database.json",encoding="utf-8"))
           r=requests.post(base+"/api/admin/sync",json=data,headers=headers,timeout=600)
           r.raise_for_status()
-          print("KV sync:",r.json())
+          sync=r.json()
+          print("KV sync:",sync)
+          skipped=set(sync.get("skippedDirtyTables",[]))
           v=requests.get(base+"/api/admin/export",headers=headers,timeout=600)
           v.raise_for_status()
           actual=v.json().get("tables",{})
           for name,table in data["tables"].items():
+              if name in skipped:
+                  print("Preserved newer dashboard edits; skipped canonical overwrite:",name)
+                  continue
               if name not in actual or actual[name]["headers"]!=table["headers"] or actual[name]["rows"]!=table["rows"]:
                   raise SystemExit("KV verification mismatch in "+name)
           summary=requests.get(base+"/api/admin/summary",headers=headers,timeout=120)
