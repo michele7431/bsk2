@@ -122,7 +122,7 @@ async function renderSection(view){
  if(view==='hashtags'){
   const hh=d.headers.map(norm),tagIx=hh.indexOf('hashtags'),statusIx=hh.indexOf('status'),countIx=hh.indexOf('count');
   const used=d.rows.filter(r=>/^(posted|used)$/i.test(String(statusIx>=0?r.data[statusIx]||'':''))).length;
-  const pending=d.rows.filter(r=>tagIx>=0&&String(r.data[tagIx]||'').trim()&& !/^(posted|used|uncertain|claimed_)/i.test(String(statusIx>=0?r.data[statusIx]||'':''))).length;
+  const pending=d.rows.filter(r=>tagIx>=0&&String(r.data[tagIx]||'').trim()&& !/^(posted|used|uncertain|assigned|claimed_)/i.test(String(statusIx>=0?r.data[statusIx]||'':''))).length;
   const settings=await table('Settings'),sh=settings.headers.map(norm),settingRow=settings.rows.find(r=>norm(r.data[sh.indexOf('key')])==='auto_hashtags_from_tab');
   const enabled=settingRow? /^(true|yes|on|1)$/i.test(String(settingRow.data[sh.indexOf('value')]||'')):false;
   extra='<div class="stats"><article class="stat"><label>Hashtag sets</label><strong>'+num(d.rows.length)+'</strong><em>Total imported rows</em></article><article class="stat"><label>Available sets</label><strong>'+num(pending)+'</strong><em>Ready for automatic selection</em></article><article class="stat"><label>Posted / used</label><strong>'+num(used)+'</strong><em>Successfully used sets</em></article><article class="stat"><label>Tags in first set</label><strong>'+num(d.rows.length&&tagIx>=0?String(d.rows[0].data[tagIx]||'').trim().split(/[\s,;]+/).filter(Boolean).length:0)+'</strong><em>Example set size</em></article></div>'+
