@@ -115,7 +115,7 @@ function refreshBulkPreview(){
   : '';
 }
 function extractCredentialProfileRows(){
- const parsed=parseBulkText(($('bulkText')?.value||'').replace(/^\\uFEFF/,'')),raw=parsed.rows;
+ const parsed=parseBulkText(($('bulkText')?.value||'').replace(/^\uFEFF/,'')),raw=parsed.rows;
  if(!raw.length)return [];
  const headers=raw[0].map(norm),handleIx=headers.indexOf('bsky_handle');
  if(handleIx<0)return [];
@@ -142,7 +142,7 @@ async function runBulk(name){
   if(rows.length)result=await api('/api/admin/bulk','POST',{table:name,key,rows,newHandles,importLinks,importHashtags,duplicateMode:$('bulkDuplicate').value});
   let profileResult=null;
   if(name==='Credentials'&&profileRows.length){
-   profileResult=await api('/api/admin/bulk','POST',{table:'Profiledata',key:'BSKY_HANDLE',rows:profileRows,duplicateMode:'update'});
+   const pd=await table('Profiledata'),ph=pd.headers.map(norm);const mappedProfiles=profileRows.map(src=>{const row=Array(ph.length).fill('');const set=(name,value)=>{const i=ph.indexOf(name);if(i>=0)row[i]=value};set('bsky_handle',src[0]);set('image_filename',src[1]);set('bio',src[2]);set('fullname',src[3]);set('link_url',src[4]);return row});profileResult=await api('/api/admin/bulk','POST',{table:'Profiledata',key:'BSKY_HANDLE',rows:mappedProfiles,duplicateMode:'update'});
   }
   let msg='Added '+result.added+' · updated '+result.updated+' · skipped '+result.skipped;
   if(name==='Credentials')msg+=' · links assigned '+(result.linkAssigned||0)+' · hashtag sets assigned '+(result.hashtagAssigned||0);
