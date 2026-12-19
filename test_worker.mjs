@@ -56,4 +56,58 @@ if (quotaResponse.status !== 429 || !/daily reset/i.test(quotaBody.error || ""))
 if (quotaEnv.SETTINGS.data.has("db:v1:dirty:Settings")) {
   throw new Error("Failed table write left a stale dirty marker");
 }
-console.log("Worker overview-read, no-op-write, and KV-quota recovery checks passed.");
+class MemoryDurableObjects {
+  constructor(seed = {}) { this.tables = new Map(Object.entries(seed)); this.failWrites = false; }
+  getByName(name) {
+    return { fetch: async request => {
+      const url = new URL(request.url);
+      let state = this.tables.get(name) || { exists: false, headers: [], rows: [], dirtyVersion: null, updatedAt: null };
+      if (request.method === "GET" && url.pathname === "/table") return Response.json(state);
+      if (request.method === "GET" && url.pathname === "/status") return Response.json({ dirtyVersion: state.dirtyVersion || null });
+      if (request.method === "PUT" && url.pathname === "/table") {
+        if (this.failWrites) return Response.json({ error: "Durable Object SQL row write limit exceeded" }, { status: 500 });
+        const body = await request.json();
+        state = { exists: true, headers: body.headers, rows: body.rows, dirtyVersion: body.markDirty ? body.dirtyVersion : null, updatedAt: new Date().toISOString() };
+        this.tables.set(name, state);
+        return Response.json({ ok: true });
+      }
+      if (request.method === "POST" && url.pathname === "/mark-synced") {
+        if (this.failWrites) return Response.json({ error: "Durable Object SQL row write limit exceeded" }, { status: 500 });
+        const body = await request.json();
+        if (state.dirtyVersion === body.version) { state.dirtyVersion = null; state.updatedAt = new Date().toISOString(); this.tables.set(name, state); return Response.json({ cleared: true }); }
+        return Response.json({ cleared: false });
+      }
+      return Response.json({ error: "not found" }, { status: 404 });
+    }};
+  }
+}
+const doSeed = {
+  "__registry": { exists: true, headers: ["TABLE_NAME", "ROW_COUNT"], rows: [["Settings", 1]], dirtyVersion: null, updatedAt: new Date().toISOString() },
+  "Settings": { exists: true, headers: ["KEY", "VALUE"], rows: [["mode", "safe"]], dirtyVersion: null, updatedAt: new Date(Date.now() - 60000).toISOString() },
+};
+const overflowEnv = {
+  SETTINGS: new MemoryKV({ "db:v1:meta": JSON.stringify({ version: 1, tables: ["Settings"] }) }),
+  TABLES: new MemoryDurableObjects(doSeed),
+  POSTER_API_KEY: "test-key",
+};
+overflowEnv.TABLES.failWrites = true;
+const overflowResponse = await worker.fetch(request("/api/sheets/values:update", "POST", {
+  range: "'Settings'!B2:B2", values: [["changed"]],
+}), overflowEnv);
+const overflowBody = await overflowResponse.json();
+if (!overflowResponse.ok || overflowBody.storage !== "kv-overflow" || !overflowBody.fallback) {
+  throw new Error("Durable Object write failure did not fall back to KV: " + JSON.stringify(overflowBody));
+}
+const fallbackTable = await worker.fetch(request("/api/admin/table?name=Settings"), overflowEnv);
+const fallbackBody = await fallbackTable.json();
+if (fallbackBody.rows[0][1] !== "changed") throw new Error("KV overflow fallback was not served to dashboard reads");
+const fallbackExport = await worker.fetch(request("/api/admin/export"), overflowEnv);
+const fallbackExportBody = await fallbackExport.json();
+if (fallbackExportBody.tables.Settings.rows[0][1] !== "changed" || !fallbackExportBody.tableVersions.Settings) {
+  throw new Error("Fallback snapshot was not included in export/dirty tracking");
+}
+const fallbackAck = await worker.fetch(request("/api/admin/mark-synced", "POST", { tableVersions: fallbackExportBody.tableVersions }), overflowEnv);
+const fallbackAckBody = await fallbackAck.json();
+if (!fallbackAck.ok || fallbackAckBody.remaining !== 0) throw new Error("Fallback acknowledgement did not clear dirty state");
+
+console.log("Worker overview, no-op saves, KV quota handling, and Durable Object-to-KV overflow checks passed.");
