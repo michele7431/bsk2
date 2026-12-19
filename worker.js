@@ -304,7 +304,7 @@ export default {async fetch(req,env){
    if(!name||!incoming.length)return err("Choose a table and provide at least one row");
    const t=await getTable(env,name),isCredentials=name.trim().toLowerCase()==="credentials",isProfiledata=name.trim().toLowerCase()==="profiledata";
    const ensureHeader=(table,label)=>{let i=table.headers.findIndex(h=>String(h).trim().toLowerCase()===label.toLowerCase());if(i<0){table.headers.push(label);i=table.headers.length-1;}return i;};
-   const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase();
+   const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").replace(/\.bsky\.social$/i,"").toLowerCase();
    let autoHashtagsIndex=-1,hashtagsIndex=-1,linkUrlIndex=-1,linkTextIndex=-1;
    if(isCredentials){
     autoHashtagsIndex=ensureHeader(t,"AUTO_HASHTAGS");hashtagsIndex=ensureHeader(t,"HASHTAGS");
@@ -483,12 +483,16 @@ export default {async fetch(req,env){
      });
     };
     // WordsNinja uses a frequency-ranked English dictionary; add name tokens that are uncommon in general text.
-    const nameWords=commonWords.concat(["felicia","bridges","lilliam","morello","elise","alexander","tanweer","tanvir","michele","michell","alexandra","elizabeth","samantha","isabella","gabriella","jasmine","adriana","camila","natalie","nicole","olivia","patricia","rebecca","sophia","stephanie","victoria","anderson","morello","bridges"]);
+    const nameWords=commonWords.concat(["felicia","bridges","lilliam","morello","elise","alexander","adrienne","christense","christensen","tanweer","tanvir","michele","michell","alexandra","elizabeth","samantha","isabella","gabriella","jasmine","adriana","camila","natalie","nicole","olivia","patricia","rebecca","sophia","stephanie","victoria","anderson","morello","bridges"]);
     displayNameSplitter.addWords(nameWords);
     const splitName=displayNameSplitter.splitSentence(rawHandle,{camelCaseSplitter:true,capitalizeFirstLetter:true,joinWords:true}).trim();
     const generatedHandleName=splitName.includes(" ")?splitName:splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
     const candidateDisplayName=profileNames.get(h)||"";
-    const verifiedDisplayName=/\s/.test(candidateDisplayName.trim())?candidateDisplayName.trim():"";
+    // Reject unrelated public display labels when they do not describe this handle.
+    const generatedTokens=generatedHandleName.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const candidateTokens=candidateDisplayName.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const candidateMatchesHandle=generatedTokens.length>0&&candidateTokens.length>0&&candidateTokens.every(token=>generatedTokens.includes(token));
+    const verifiedDisplayName=candidateMatchesHandle?candidateDisplayName.trim():"";
     const savedCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
     const compactHandle=norm(rawHandle).replace(/[^a-z0-9]/g,"");
     const compactSavedName=norm(savedCredentialName).replace(/[^a-z0-9]/g,"");
