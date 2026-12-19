@@ -80,6 +80,34 @@ def main():
     if not link_names:
         link_names.add("LinkPlan")
 
+    # Route rows explicitly assigned during dashboard import to the batch
+    # containing that account. Unassigned rows remain evenly distributed.
+    batch_handles = []
+    for _, first, last in batches:
+        batch_handles.append({
+            str(cval(creds_rows[rn - 1], "BSKY_HANDLE") or "").strip().lstrip("@").lower()
+            for rn in range(first, last + 1)
+            if rn - 1 < len(creds_rows)
+        })
+
+    def allocate_rows(available, assigned_values):
+        result = [[] for _ in batches]
+        unassigned = []
+        for sheet_row in available:
+            owner = str(assigned_values.get(sheet_row, "") or "").strip().lstrip("@").lower()
+            if not owner:
+                unassigned.append(sheet_row)
+                continue
+            for batch_index, handles in enumerate(batch_handles):
+                if owner in handles:
+                    result[batch_index].append(sheet_row)
+                    break
+        chunk = math.ceil(len(unassigned) / len(batches)) if batches else 0
+        for batch_index in range(len(batches)):
+            result[batch_index].extend(unassigned[batch_index * chunk:(batch_index + 1) * chunk])
+            result[batch_index].sort()
+        return result
+
     allocations = {}
     available_by_table = {}
     for wanted in sorted(link_names):
@@ -97,18 +125,19 @@ def main():
         if "POSTED AT" not in upper:
             headers.append("Posted At")
             upper.append("POSTED AT")
-        url_idx, status_idx = upper.index("URL"), upper.index("STATUS")
-        available = []
+        if "ASSIGNED TO" not in upper:
+            headers.append("Assigned To")
+            upper.append("ASSIGNED TO")
+        url_idx, status_idx, assigned_idx = upper.index("URL"), upper.index("STATUS"), upper.index("ASSIGNED TO")
+        available, assigned_values = [], {}
         for idx, row in enumerate(table.setdefault("rows", [])):
             url = row[url_idx] if url_idx < len(row) else ""
             status = str(row[status_idx] if status_idx < len(row) else "").strip().lower()
             if url and status != "posted" and not status.startswith("claimed_"):
-                available.append(idx + 2)  # worksheet row number
-        allocations[table_key] = [[] for _ in batches]
-        if available:
-            chunk = math.ceil(len(available) / len(batches))
-            for i in range(len(batches)):
-                allocations[table_key][i] = available[i * chunk:(i + 1) * chunk]
+                sheet_row = idx + 2
+                available.append(sheet_row)
+                assigned_values[sheet_row] = row[assigned_idx] if assigned_idx < len(row) else ""
+        allocations[table_key] = allocate_rows(available, assigned_values)
         available_by_table[table_key] = (url_idx, status_idx, available)
 
     # Allocate independent hashtag sets to batches so parallel account runners
@@ -122,18 +151,19 @@ def main():
             if "STATUS" not in upper:
                 headers.append("status")
                 upper.append("STATUS")
-            tags_idx, status_idx = upper.index("HASHTAGS"), upper.index("STATUS")
-            available = []
+            if "ASSIGNED TO" not in upper:
+                headers.append("Assigned To")
+                upper.append("ASSIGNED TO")
+            tags_idx, status_idx, assigned_idx = upper.index("HASHTAGS"), upper.index("STATUS"), upper.index("ASSIGNED TO")
+            available, assigned_values = [], {}
             for idx, row in enumerate(table.setdefault("rows", [])):
                 raw = row[tags_idx] if tags_idx < len(row) else ""
                 status = str(row[status_idx] if status_idx < len(row) else "").strip().lower()
                 if raw and status not in ("posted", "used", "uncertain") and not status.startswith("claimed_"):
-                    available.append(idx + 2)
-            allocations[hashtag_key] = [[] for _ in batches]
-            if available:
-                chunk = math.ceil(len(available) / len(batches))
-                for i in range(len(batches)):
-                    allocations[hashtag_key][i] = available[i * chunk:(i + 1) * chunk]
+                    sheet_row = idx + 2
+                    available.append(sheet_row)
+                    assigned_values[sheet_row] = row[assigned_idx] if assigned_idx < len(row) else ""
+            allocations[hashtag_key] = allocate_rows(available, assigned_values)
             available_by_table[hashtag_key] = (tags_idx, status_idx, available)
             print(f"Allocated {len(available)} unused hashtag sets across {len(batches)} batches.")
 
