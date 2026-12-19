@@ -253,7 +253,7 @@ export default {async fetch(req,env){
    }
    const unusedTemplates=pt.rows.filter(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim())).length;
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});const sync=await dispatchMegaSync(env);
-   return json({ok:true,matched,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,unusedTemplates,megaSync:sync});
+   return json({ok:true,matched,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,unusedTemplates,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
    const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
