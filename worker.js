@@ -506,9 +506,24 @@ export default {async fetch(req,env){
    const previous=await getNames(env),names=[...new Set([...entries.map(([n])=>n),...previous.filter(n=>dirty[n])])];
    if(env.TABLES){
     const counts=Object.fromEntries(writable.map(([n,t])=>[n,t.rows.length]));
-    await updateDoRegistry(env,names,counts);
-    for(const [n,t] of writable)await putDoTable(env,n,t,null);
-    return json({ok:true,mode:"sqlite-snapshot",tables:names.length,rows:entries.reduce((s,[,t])=>s+t.rows.length,0),skippedDirtyTables:skipped,storage:"durable-objects-sqlite"});
+    const newNames=entries.map(([n])=>n).filter(n=>!previous.some(x=>String(x).toLowerCase()===String(n).toLowerCase()));
+    try{await updateDoRegistry(env,names,counts);}
+    catch(registryError){if(newNames.length)throw registryError;}
+    const fallbackTables=[];
+    for(const [n,t] of writable){
+     try{
+      await putDoTable(env,n,t,null);
+      if(env.SETTINGS)try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
+     }catch(doError){
+      if(!env.SETTINGS)throw doError;
+      const fallback={headers:t.headers,rows:t.rows,dirtyVersion:null,updatedAt:new Date().toISOString(),source:"kv-overflow"};
+      const fallbackBytes=new TextEncoder().encode(JSON.stringify(fallback)).byteLength;
+      if(fallbackBytes>25*1024*1024)throw Error("Durable Object sync failed and KV overflow copy exceeds 25 MiB for "+n+": "+doError.message);
+      await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(fallback));
+      fallbackTables.push(n);
+     }
+    }
+    return json({ok:true,mode:"sqlite-snapshot",tables:names.length,rows:entries.reduce((s,[,t])=>s+t.rows.length,0),skippedDirtyTables:skipped,fallbackTables,storage:fallbackTables.length?"durable-objects-sqlite+kv-overflow":"durable-objects-sqlite"});
    }
    await Promise.all(writable.map(([n,t])=>env.SETTINGS.put(keyFor(n),JSON.stringify({headers:t.headers,rows:t.rows}))));
    await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));
