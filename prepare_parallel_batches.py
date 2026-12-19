@@ -94,6 +94,9 @@ def main():
         if "STATUS" not in upper:
             headers.append("Status")
             upper.append("STATUS")
+        if "POSTED AT" not in upper:
+            headers.append("Posted At")
+            upper.append("POSTED AT")
         url_idx, status_idx = upper.index("URL"), upper.index("STATUS")
         available = []
         for idx, row in enumerate(table.setdefault("rows", [])):
