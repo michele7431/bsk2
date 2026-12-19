@@ -107,7 +107,8 @@ async function updateDoRegistry(env,names,counts={}){
 async function getDirty(env){
  const names=await getNames(env);
  if(env.TABLES){
-  const pairs=await Promise.all(names.map(async n=>[n,(await doTableRequest(env,n,"/status")).dirtyVersion]));
+  // Lazy-migrate legacy KV tables and their dirty markers before any MEGA snapshot can overwrite them.
+  const pairs=await Promise.all(names.map(async n=>{const table=await getTable(env,n);return [n,table._dirtyVersion||null];}));
   return Object.fromEntries(pairs.filter(([,v])=>v));
  }
  const pairs=await Promise.all(names.map(async n=>[n,await env.SETTINGS.get(dirtyKeyFor(n))]));
@@ -123,8 +124,10 @@ async function getNames(env){
   const registry=await getDoTable(env,"__registry");
   if(registry.exists&&Array.isArray(registry.rows)&&registry.rows.length)return registry.rows.map(r=>String(r[0]||"")).filter(Boolean);
   if(env.SETTINGS){
-   const meta=await env.SETTINGS.get(META_KEY,"json");
-   if(Array.isArray(meta?.tables)){await updateDoRegistry(env,meta.tables,{});return meta.tables;}
+   try{
+    const meta=await env.SETTINGS.get(META_KEY,"json");
+    if(Array.isArray(meta?.tables)){await updateDoRegistry(env,meta.tables,{});return meta.tables;}
+   }catch{/* KV may be over its Free read quota; MEGA sync can still seed Durable Objects. */}
   }
   return [];
  }
@@ -137,12 +140,15 @@ async function getTable(env,n){
   const stored=await getDoTable(env,n);
   if(stored.exists)return {headers:stored.headers,rows:stored.rows,_dirtyVersion:stored.dirtyVersion||null};
   if(env.SETTINGS){
-   const legacy=await env.SETTINGS.get(keyFor(n),"json");
-   if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows)){
-    await putDoTable(env,n,legacy,null);
-    const names=await getNames(env);await updateDoRegistry(env,names,{[n]:legacy.rows.length});
-    return legacy;
-   }
+   try{
+    const legacy=await env.SETTINGS.get(keyFor(n),"json");
+    if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows)){
+     const legacyDirty=await env.SETTINGS.get(dirtyKeyFor(n));
+     await putDoTable(env,n,legacy,legacyDirty||null);
+     const names=await getNames(env);await updateDoRegistry(env,names,{[n]:legacy.rows.length});
+     return {...legacy,_dirtyVersion:legacyDirty||null};
+    }
+   }catch{/* KV read quota may be exhausted; the MEGA snapshot can repopulate this table. */}
   }
   return {headers:[],rows:[]};
  }
