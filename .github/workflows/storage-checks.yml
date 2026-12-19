@@ -22,8 +22,26 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Check Worker syntax
         run: node --check worker.js
-      - name: Test Worker storage behavior
+      - name: Test Worker KV compatibility behavior
         run: node test_worker.mjs
+      - name: Start local Worker with SQLite Durable Objects
+        run: |
+          npx --yes wrangler@4 dev --local --port 8787 --var POSTER_API_KEY:test --persist-to .wrangler/test-state > /tmp/wrangler.log 2>&1 &
+          echo $! > /tmp/wrangler.pid
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/api/health >/tmp/worker-health.json; then
+              cat /tmp/worker-health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/wrangler.log
+          exit 1
+      - name: Test live Durable Object import and dashboard sync
+        run: node test_worker_live.mjs
+      - name: Stop local Worker
+        if: always()
+        run: if [ -f /tmp/wrangler.pid ]; then kill "$(cat /tmp/wrangler.pid)" || true; fi
       - name: Test MEGA parallel merge and posting safeguards
         run: python test_workflow_db.py
       - name: Test legacy storage compatibility
