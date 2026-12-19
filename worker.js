@@ -126,15 +126,19 @@ async function markDirty(env,n){
 }
 async function getNames(env){
  if(env.TABLES){
-  const registry=await getDoTable(env,"__registry");
-  if(registry.exists&&Array.isArray(registry.rows)&&registry.rows.length)return registry.rows.map(r=>String(r[0]||"")).filter(Boolean);
+  let names=[];
+  try{const registry=await getDoTable(env,"__registry");if(registry.exists)names=(registry.rows||[]).map(r=>String(r[0]||"")).filter(Boolean);}catch{}
   if(env.SETTINGS){
    try{
     const meta=await env.SETTINGS.get(META_KEY,"json");
-    if(Array.isArray(meta?.tables)){await updateDoRegistry(env,meta.tables,{});return meta.tables;}
+    if(Array.isArray(meta?.tables)){
+     const merged=[...new Set([...names,...meta.tables])];
+     if(merged.length!==names.length)try{await updateDoRegistry(env,merged,{});}catch{}
+     return merged;
+    }
    }catch{/* KV may be over its Free read quota; MEGA sync can still seed Durable Objects. */}
   }
-  return [];
+  return names;
  }
  const meta=await env.SETTINGS.get(META_KEY,"json");
  if(Array.isArray(meta?.tables))return meta.tables;
@@ -186,7 +190,12 @@ async function saveTable(env,n,table){
    if(env.SETTINGS)try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
    return {...saved,unchanged:false,dirtyVersion:version,storage:"durable-objects-sqlite"};
   }catch(doError){
-   if(!env.SETTINGS||isNew)throw doError;
+   if(!env.SETTINGS)throw doError;
+   if(isNew){
+    const meta=await env.SETTINGS.get(META_KEY,"json").catch(()=>({tables:[]}));
+    const names=[...new Set([...(Array.isArray(meta?.tables)?meta.tables:[]),n])];
+    await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON overflow registry"}));
+   }
    const fallback={headers:value.headers,rows:value.rows,dirtyVersion:version,updatedAt:new Date().toISOString(),source:"kv-overflow"};
    const fallbackBytes=new TextEncoder().encode(JSON.stringify(fallback)).byteLength;
    if(fallbackBytes>25*1024*1024)throw Error("Durable Object write failed and the KV overflow copy exceeds 25 MiB: "+doError.message);
@@ -508,7 +517,14 @@ export default {async fetch(req,env){
     const counts=Object.fromEntries(writable.map(([n,t])=>[n,t.rows.length]));
     const newNames=entries.map(([n])=>n).filter(n=>!previous.some(x=>String(x).toLowerCase()===String(n).toLowerCase()));
     try{await updateDoRegistry(env,names,counts);}
-    catch(registryError){if(newNames.length)throw registryError;}
+    catch(registryError){
+     if(newNames.length){
+      if(!env.SETTINGS)throw registryError;
+      const meta=await env.SETTINGS.get(META_KEY,"json").catch(()=>({tables:[]}));
+      const merged=[...new Set([...(Array.isArray(meta?.tables)?meta.tables:[]),...newNames])];
+      await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:merged,updatedAt:new Date().toISOString(),source:"MEGA JSON overflow registry"}));
+     }
+    }
     const fallbackTables=[];
     for(const [n,t] of writable){
      try{
