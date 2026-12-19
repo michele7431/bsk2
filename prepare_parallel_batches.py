@@ -117,7 +117,7 @@ def main():
         table = tables[table_key]
         headers = table.setdefault("headers", [])
         upper = [str(x).strip().upper() for x in headers]
-        if "URL" not in upper:
+        if "URL" not in upper and "LINK_URL" not in upper:
             continue
         if "STATUS" not in upper:
             headers.append("Status")
@@ -128,7 +128,8 @@ def main():
         if "ASSIGNED TO" not in upper:
             headers.append("Assigned To")
             upper.append("ASSIGNED TO")
-        url_idx, status_idx, assigned_idx = upper.index("URL"), upper.index("STATUS"), upper.index("ASSIGNED TO")
+        url_idx = upper.index("URL") if "URL" in upper else upper.index("LINK_URL")
+        status_idx, assigned_idx = upper.index("STATUS"), upper.index("ASSIGNED TO")
         available, assigned_values = [], {}
         for idx, row in enumerate(table.setdefault("rows", [])):
             url = row[url_idx] if url_idx < len(row) else ""
