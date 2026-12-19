@@ -3316,18 +3316,45 @@ def release_profile_row(entry):
         print(f"Warning: could not release Profiledata row {entry['row']}: {exc}")
 
 def _personalize_profile_preview_text(value, handle, link_url):
-    """Resolve explicit profile-data placeholders without altering normal @mentions."""
+    """Personalize profile text for the account currently signed in.
+
+    Any @mention/username in imported FULLNAME or BIO becomes this account's
+    actual Bluesky handle. Any external URL or bare domain becomes this
+    account's Credentials LINK_URL. Run domain replacement before inserting
+    the Bluesky handle so its .bsky.social suffix is never mistaken for a URL.
+    """
     text = str(value or "")
     bare_handle = str(handle or "").strip().lstrip("@")
+    account_handle = "@" + bare_handle if bare_handle else ""
+
+    account_link = str(link_url or "").strip()
+    if account_link and not re.match(r"(?i)^https?://", account_link):
+        account_link = "https://" + account_link.lstrip("/")
+
+    # Replace all web addresses and bare domains, not only {link}/{url}
+    # placeholders. Do not match domains inside @mentions or email addresses.
+    if account_link:
+        domain_re = re.compile(
+            r"(?i)(?<![@\\w.-])(?:https?://|www\\.)?"
+            r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}"
+            r"(?::[0-9]{2,5})?(?:/[^\\s<>\\"'\\])}.,!?;:]*)?"
+        )
+        text = domain_re.sub(account_link, text)
+
+    # Replace explicit placeholders and every @username/@handle mention.
     text = re.sub(
-        r"(?i)\{(?:username|bsky_username|bsky_handle|handle)\}",
+        r"(?i)\\{(?:username|bsky_username|bsky_handle|handle)\\}",
         bare_handle, text,
     )
     text = re.sub(
-        r"(?i)@(?:username|bsky_username|bsky_handle|handle)\b",
-        "@" + bare_handle, text,
+        r"(?i)\\{(?:link|url)\\}",
+        account_link, text,
     )
-    text = re.sub(r"(?i)\{(?:link|url)\}", str(link_url or ""), text)
+    if account_handle:
+        text = re.sub(
+            r"(?<![\\w.+-])@[A-Za-z0-9][A-Za-z0-9._-]*",
+            account_handle, text,
+        )
     return text.strip()
 
 
