@@ -164,6 +164,7 @@ SETTINGS_TAB = "Settings"
 REPORT_TAB   = "Report"
 POST_ANALYTICS_TAB = "PostAnalytics"
 PROXIES_TAB  = "Proxies"
+HASHTAG_TAB  = "HashTag"
 
 SKIP_STATUS_MARKERS = ("banned", "suspended", "taken down", "auth failed")
 
@@ -191,6 +192,9 @@ DEFAULT_SETTINGS = [
     ("IMAGE_RATIO", "0.60"),
     ("VIDEO_RATIO", "0.40"),
     ("LINK_RATIO", "0.0"),
+    ("AUTO_LINK_PLAN_ENABLED", "true"),
+    ("AUTO_LINK_PLAN_RATIO", "0.20"),
+    ("AUTO_HASHTAGS_FROM_TAB", "false"),
     ("HASHTAGS_ENABLED_IMAGE", "true"),
     ("HASHTAGS_ENABLED_VIDEO", "false"),
     ("HASHTAGS_ENABLED_LINK", "true"),
@@ -533,6 +537,7 @@ REQUIRED_TABS = {
     REPORT_TAB:   REPORT_HEADER,
     POST_ANALYTICS_TAB: POST_ANALYTICS_HEADER,
     PROXIES_TAB:  PROXIES_BASE_HEADER,
+    HASHTAG_TAB:  ["hashtags", "count", "likes", "seed", "status"],
 }
 
 
@@ -722,6 +727,8 @@ def load_plan_data(post_plan_tab, link_plan_tab, force=False):
         tabs.append(post_plan_tab)
     if link_plan_tab and link_plan_tab not in tabs:
         tabs.append(link_plan_tab)
+    if HASHTAG_TAB not in tabs:
+        tabs.append(HASHTAG_TAB)
 
     by_tab = {}
     if tabs:
@@ -802,6 +809,8 @@ def load_account_config(force_refresh=False):
         "image_ratio":              image_ratio,
         "video_ratio":              video_ratio,
         "link_ratio":               link_ratio,
+        "auto_link_plan_enabled":    _parse_bool(setting("AUTO_LINK_PLAN_ENABLED"), True),
+        "auto_link_plan_ratio":      _parse_pct(setting("AUTO_LINK_PLAN_RATIO"), 0.20),
         "hashtags_enabled_image":   _parse_bool(setting("HASHTAGS_ENABLED_IMAGE"), True),
         "hashtags_enabled_video":   _parse_bool(setting("HASHTAGS_ENABLED_VIDEO"), False),
         "hashtags_enabled_link":    _parse_bool(setting("HASHTAGS_ENABLED_LINK"), True),
@@ -1746,34 +1755,90 @@ def parse_sheet_hashtags(raw):
     return tags
 
 
-def resolve_hashtags(kind, sheet_raw):
-    """Resolve hashtags for this specific post.
+_active_hashtag_set = None
 
-    PostPlan/LinkPlan hashtags are always used as a fallback when the
-    account's Credentials HASHTAGS cell is empty, even when
-    HASHTAGS_FROM_SHEET=false. If Credentials has hashtags, the existing
-    HASHTAGS_FROM_SHEET preference and per-type enable flags apply.
-    """
+
+def claim_next_hashtag_set():
+    """Claim one unused hashtag set; parallel batches receive disjoint rows."""
+    global _active_hashtag_set
+    _active_hashtag_set = None
+    if not _parse_bool(load_global_settings().get("AUTO_HASHTAGS_FROM_TAB"), False):
+        return None
+    values = load_plan_data(get_post_plan_tab_name(), get_link_plan_tab_name()).get("by_tab", {}).get(HASHTAG_TAB, [])
+    if not values:
+        return None
+    header = hmap(values)
+    tags_col, status_col = header.get("HASHTAGS"), header.get("STATUS")
+    count_col = header.get("COUNT")
+    if tags_col is None or status_col is None:
+        print("HashTag tab needs hashtags and status columns; automatic hashtag sets skipped.")
+        return None
+    for row_num in range(2, len(values) + 1):
+        raw = cell(values, row_num, tags_col)
+        status = cell(values, row_num, status_col).strip().lower()
+        if not raw or status in ("posted", "used", "uncertain") or status.startswith("claimed_"):
+            continue
+        rng = qrange(HASHTAG_TAB, f"{col_letter(status_col)}{row_num}")
+        fresh_values = sheets_get(rng).get("values", [])
+        current = str(fresh_values[0][0]).strip().lower() if fresh_values and fresh_values[0] else ""
+        if current in ("posted", "used", "uncertain") or current.startswith("claimed_"):
+            continue
+        sheets_update(rng, [[f"{CLAIM_PREFIX}{RUN_TAG}"]])
+        tags = parse_sheet_hashtags(raw)
+        if not tags:
+            sheets_update(rng, [[""]])
+            continue
+        _active_hashtag_set = {"row": row_num, "status_col": status_col,
+                               "count_col": count_col, "tags": tags}
+        print(f"Claimed HashTag set row {row_num} ({len(tags)} hashtags).")
+        return _active_hashtag_set
+    print("No unused hashtag sets remain in HashTag.")
+    return None
+
+
+def finish_active_hashtag_set(status="posted"):
+    global _active_hashtag_set
+    item = _active_hashtag_set
+    if not item:
+        return
+    try:
+        updates = [{"range": qrange(HASHTAG_TAB, f"{col_letter(item['status_col'])}{item['row']}"),
+                    "values": [[status]]}]
+        if item.get("count_col"):
+            updates.append({"range": qrange(HASHTAG_TAB, f"{col_letter(item['count_col'])}{item['row']}"),
+                            "values": [[len(item['tags'])]]})
+        sheets_batch_update_values(updates)
+        print(f"HashTag row {item['row']} marked {status or 'pending'}.")
+    except Exception as exc:
+        print(f"WARNING: could not update HashTag row {item['row']}: {exc}")
+    finally:
+        _active_hashtag_set = None
+
+
+def release_active_hashtag_set(uncertain=False):
+    finish_active_hashtag_set("uncertain" if uncertain else "")
+
+
+def resolve_hashtags(kind, sheet_raw):
+    """Resolve sheet/account hashtags and optionally append one claimed HashTag set."""
     cfg = _cfg()
     sheet_tags = parse_sheet_hashtags(sheet_raw)
     credential_tags = parse_sheet_hashtags(cfg.get("hashtags_raw", ""))
-
-    # Critical fallback: a blank Credentials cell must not suppress the
-    # hashtags explicitly assigned to this exact media/plan row.
+    flag = {"image": cfg["hashtags_enabled_image"], "video": cfg["hashtags_enabled_video"],
+            "previewLink": cfg["hashtags_enabled_link"]}.get(kind, False)
     if not credential_tags and sheet_tags:
-        print(f"Credentials HASHTAGS is empty; using {len(sheet_tags)} hashtag(s) from this file's sheet row.")
-        return sheet_tags
-
-    if cfg.get("hashtags_from_sheet", True) and sheet_tags:
-        print(f"Using {len(sheet_tags)} hashtag(s) from the sheet row.")
-        return sheet_tags
-
-    flag = {
-        "image": cfg["hashtags_enabled_image"],
-        "video": cfg["hashtags_enabled_video"],
-        "previewLink": cfg["hashtags_enabled_link"],
-    }.get(kind, False)
-    return get_account_hashtags() if flag else []
+        base_tags = sheet_tags
+    elif cfg.get("hashtags_from_sheet", True) and sheet_tags:
+        base_tags = sheet_tags
+    else:
+        base_tags = get_account_hashtags() if flag else []
+    auto = claim_next_hashtag_set()
+    result, seen = [], set()
+    for tag in base_tags + (auto["tags"] if auto else []):
+        if tag.lower() not in seen:
+            seen.add(tag.lower())
+            result.append(tag)
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════
