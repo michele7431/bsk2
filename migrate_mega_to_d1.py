@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synchronize the canonical MEGA JSON database into Cloudflare KV."""
+"""Synchronize the canonical MEGA JSON database into the Worker primary store."""
 import json
 import os
 from pathlib import Path
@@ -29,7 +29,7 @@ response = requests.post(
     timeout=600,
 )
 if not response.ok:
-    raise SystemExit(f"Cloudflare KV sync failed {response.status_code}: {response.text[:1200]}")
+    raise SystemExit(f"Worker database sync failed {response.status_code}: {response.text[:1200]}")
 print("Incremental sync result:", response.json())
 
 verify = requests.get(base + "/api/admin/export", headers={"X-API-Key": key}, timeout=600)
@@ -39,4 +39,4 @@ actual = verify.json().get("tables", {})
 for name, table in data["tables"].items():
     if name not in actual or actual[name]["headers"] != table["headers"] or actual[name]["rows"] != table["rows"]:
         raise SystemExit(f"Verification mismatch in {name}; keep MEGA source unchanged.")
-print("SUCCESS: Cloudflare KV tables match MEGA source exactly.")
+print("SUCCESS: Worker database tables match the MEGA source exactly.")
