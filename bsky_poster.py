@@ -2078,8 +2078,17 @@ def choose_media_kind():
                             for x in load_link_plan())
         if pending_links:
             cfg = dict(cfg)
-            cfg["link_ratio"] = max(cfg["link_ratio"], cfg.get("auto_link_plan_ratio", 0.20))
-            print("Auto LinkPlan enabled; link share is at least " + str(round(cfg["link_ratio"] * 100)) + "% while links remain.")
+            target_ratio = min(1.0, max(cfg["link_ratio"], cfg.get("auto_link_plan_ratio", 0.20)))
+            if target_ratio > cfg["link_ratio"]:
+                media_total = cfg["image_ratio"] + cfg["video_ratio"]
+                media_share = 1.0 - target_ratio
+                if media_total > 0:
+                    cfg["image_ratio"] = cfg["image_ratio"] / media_total * media_share
+                    cfg["video_ratio"] = cfg["video_ratio"] / media_total * media_share
+                else:
+                    cfg["image_ratio"], cfg["video_ratio"] = media_share, 0.0
+                cfg["link_ratio"] = target_ratio
+            print("Auto LinkPlan enabled; link posts use " + str(round(cfg["link_ratio"] * 100)) + "% of posting cycles while links remain.")
     video_allowed = (max_v <= 0) or (used < max_v)
 
     kinds   = ["image", "video", "previewLink"]
