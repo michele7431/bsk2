@@ -26,7 +26,7 @@ const synced = await call("/api/admin/sync", "POST", initial);
 if (synced.storage !== "durable-objects-sqlite" || synced.tables !== 4) throw new Error("MEGA snapshot did not populate DO storage");
 
 const summary = await call("/api/admin/summary");
-if (summary.accounts !== 1 || summary.posts !== 1 || summary.tables !== 4) throw new Error("Dashboard summary mismatch: " + JSON.stringify(summary));
+if (summary.accounts !== 1 || summary.posts !== 2 || summary.tables !== 4) throw new Error("Dashboard summary mismatch: " + JSON.stringify(summary));
 
 await call("/api/sheets/values:update", "POST", {
   range: "'Profiledata'!B2:B2",
