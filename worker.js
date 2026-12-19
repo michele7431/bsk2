@@ -69,7 +69,10 @@ export class TableStore {
  clearDirty(version){
   const state=this.readState(),current=state.dirtyVersion||"";
   if(!current||current!==String(version||""))return {ok:true,cleared:false};
-  this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES('dirtyVersion','') ON CONFLICT(key) DO UPDATE SET value=''");
+  this.ctx.storage.transactionSync(()=>{
+   this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES('dirtyVersion','') ON CONFLICT(key) DO UPDATE SET value=''");
+   this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES('updatedAt',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",new Date().toISOString());
+  });
   return {ok:true,cleared:true};
  }
  async fetch(request){
@@ -233,8 +236,8 @@ async function writeRange(env,range,values,append=false){
   else {let row=rows.find(x=>x.row_num===rn);if(!row){row={row_num:rn,data:[]};rows.push(row);rows.sort((a,b)=>a.row_num-b.row_num);}for(let ci=0;ci<input.length;ci++)row.data[p.c1-1+ci]=input[ci];}
  }
  const max=rows.reduce((m,x)=>Math.max(m,x.row_num),1),packed=[];for(let rn=2;rn<=max;rn++){const hit=rows.find(x=>x.row_num===rn);packed.push(hit?hit.data:[]);}
- await saveTable(env,p.table,{headers:t.headers,rows:packed});
- return {updatedRows:(values||[]).length};
+ const saved=await saveTable(env,p.table,{headers:t.headers,rows:packed});
+ return {updatedRows:(values||[]).length,storage:saved?.storage||(env.TABLES?"durable-objects-sqlite":"cloudflare-kv"),fallback:!!saved?.fallback};
 }
 async function readRange(env,range){
  const p=parseRange(range),t=await getTable(env,p.table),out=[];
@@ -486,8 +489,13 @@ export default {async fetch(req,env){
   if(p==="/api/admin/mark-synced"&&req.method==="POST"){
    const b=await req.json(),versions=b?.tableVersions||{},dirty=await getDirty(env);let cleared=0;
    for(const [n,v] of Object.entries(versions))if(dirty[n]===v){
-    if(env.TABLES){const result=await doTableRequest(env,n,"/mark-synced","POST",{version:v});if(result.cleared)cleared++;}
-    else {await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}
+    if(env.TABLES){
+     let fallback=null;if(env.SETTINGS)try{fallback=await env.SETTINGS.get(fallbackKeyFor(n),"json");}catch{}
+     let result={cleared:false};try{result=await doTableRequest(env,n,"/mark-synced","POST",{version:v});}catch{}
+     const fallbackMatches=fallback?.dirtyVersion===v;
+     if(fallbackMatches&&env.SETTINGS)try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
+     if(result.cleared||fallbackMatches)cleared++;
+    }else {await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}
    }
    const remaining=await getDirty(env);return json({ok:true,cleared,remaining:Object.keys(remaining).length});
   }
