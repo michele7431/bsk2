@@ -61,6 +61,8 @@ def normalize(path):
                 raise SystemExit(f"Invalid table schema for {name}.")
         else:
             raise SystemExit(f"Invalid table type for {name}.")
+        if name == "HashTag" and not data["tables"][name]["headers"]:
+            data["tables"][name]["headers"] = ["hashtags", "count", "likes", "seed", "status"]
     write(path, data)
     for name in ("Credentials", "PostPlan", "LinkPlan"):
         table = data["tables"][name]
