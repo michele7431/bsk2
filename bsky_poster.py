@@ -2543,10 +2543,10 @@ def grapheme_len(s: str) -> int:
 
 def build_link_caption_text(caption, tags, fallback_url=None):
     """Build link post text that always fits Bluesky's 300-grapheme ceiling."""
-    text = _URL_RE.sub("", caption or "").strip(" \\t\\r")
+    text = _URL_RE.sub("", caption or "").strip(" \t\r")
     tags = [str(t).strip().lstrip("#") for t in (tags or []) if str(t).strip().lstrip("#")]
     url = str(fallback_url or "").strip()
-    base = (f"{text}\\n{url}" if text and url else text or url).strip()
+    base = (f"{text}\n{url}" if text and url else text or url).strip()
     limit = MAX_POST_GRAPHEMES - SAFETY_MARGIN
 
     def assemble(body, tag_list):
@@ -2555,7 +2555,7 @@ def build_link_caption_text(caption, tags, fallback_url=None):
             tb.text(body)
         if tag_list:
             if body:
-                tb.text("\\n\\n")
+                tb.text("\n\n")
             for i, tag in enumerate(tag_list):
                 tb.tag(f"#{tag}", tag)
                 if i < len(tag_list) - 1:
@@ -2591,7 +2591,7 @@ def build_link_caption_text(caption, tags, fallback_url=None):
             lo = mid + 1
         else:
             hi = mid - 1
-    body = (best_caption + ("\\n" + fixed if fixed and best_caption else fixed)).strip()
+    body = (best_caption + ("\n" + fixed if fixed and best_caption else fixed)).strip()
     lo, hi, best_tags = 0, len(tags), []
     while lo <= hi:
         mid = (lo + hi) // 2
