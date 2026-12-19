@@ -145,7 +145,7 @@ export default {async fetch(req,env){
    for(const raw of incoming){
     const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
     if(isProfiledata){const handle=norm(row[profileHandleIndex]),credentialLink=credentialMap.get(handle)||"",bioIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="bio"),captionIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="caption");if(credentialLink)row[profileLinkIndex]=credentialLink;if(bioIndex>=0&&captionIndex>=0&&!String(row[captionIndex]??"").trim())row[captionIndex]=row[bioIndex]??"";}
-    const k=norm(row[ki]);if(!k){skipped++;continue;}const hit=existing.get(k);
+    const k=norm(row[ki]);if(!k){if(isProfiledata&&row.some(v=>String(v??'').trim())){rows.push({row_num:rows.length+2,data:row});added++;continue;}skipped++;continue;}const hit=existing.get(k);
     if(hit&&mode==="skip"){skipped++;continue;}
     if(hit&&mode==="update"){for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)hit.data[i]=row[i];updated++;continue;}
     const isNew=!hit&&(!newHandles.size||newHandles.has(k));
@@ -217,20 +217,32 @@ export default {async fetch(req,env){
   }
   if(p==="/api/admin/profiledata-sync"&&req.method==="POST"){
    const pt=await getTable(env,"Profiledata"),ct=await getTable(env,"Credentials");
-   const ph=pt.headers.map(x=>String(x).trim().toLowerCase()),ch=ct.headers.map(x=>String(x).trim().toLowerCase());
-   const pidx={handle:ph.indexOf("bsky_handle"),bio:ph.indexOf("bio"),caption:ph.indexOf("caption"),link:ph.indexOf("link_url"),assigned:ph.indexOf("assigned_to")},cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url")};
-   if(pidx.handle<0||cidx.handle<0)return err("Profiledata and Credentials must both contain BSKY_HANDLE");
-   const accounts=new Map();for(const r of ct.rows){const h=String(r[cidx.handle]??"").trim().replace(/^@/,"").toLowerCase();if(h)accounts.set(h,{handle:String(r[cidx.handle]??"").trim().replace(/^@/,""),link:cidx.link>=0?String(r[cidx.link]??"").trim():""});}
-   const existingProfiles=new Set(pt.rows.map(r=>String(r[pidx.handle]??"").trim().replace(/^@/,"").toLowerCase()).filter(Boolean));let created=0;
-   for(const [h,a] of accounts){if(existingProfiles.has(h))continue;const row=Array(pt.headers.length).fill("");row[pidx.handle]=a.handle;if(pidx.link>=0)row[pidx.link]=a.link;if(pidx.assigned>=0)row[pidx.assigned]=a.handle;pt.rows.push(row);created++;}
-   let matched=0,links=0,replaced=0,unmatched=0;
-   for(const r of pt.rows){const raw=String(r[pidx.handle]??"").trim().replace(/^@/,""),h=raw.toLowerCase(),account=accounts.get(h);if(!account){unmatched++;continue;}matched++;
-    if(pidx.link>=0&&account.link){r[pidx.link]=account.link;links++;}
-    const replaceText=value=>{let s=String(value??""),before=s;s=s.replace(/@(?:username|bsky_username|bsky_handle|handle)\b/gi,"@"+account.handle).replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,account.handle).replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,account.link);if(s!==before)replaced++;return s;};
-    if(pidx.bio>=0)r[pidx.bio]=replaceText(r[pidx.bio]);if(pidx.caption>=0){r[pidx.caption]=replaceText(r[pidx.caption]);if(!String(r[pidx.caption]??"").trim()&&pidx.bio>=0)r[pidx.caption]=r[pidx.bio]??"";}if(pidx.assigned>=0&&!String(r[pidx.assigned]??"").trim())r[pidx.assigned]=account.handle;
+   const ensure=(name)=>{let i=pt.headers.findIndex(x=>String(x).trim().toLowerCase()===name.toLowerCase());if(i<0){pt.headers.push(name);i=pt.headers.length-1;}return i;};
+   const pidx={handle:ensure("BSKY_HANDLE"),image:ensure("IMAGE_FILENAME"),bio:ensure("BIO"),fullname:ensure("FULLNAME"),caption:ensure("CAPTION"),link:ensure("LINK_URL"),assigned:ensure("ASSIGNED_TO"),status:ensure("STATUS")};
+   const ch=ct.headers.map(x=>String(x).trim().toLowerCase()),cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url")};
+   if(cidx.handle<0)return err("Credentials must contain BSKY_HANDLE");
+   const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase();
+   const accounts=new Map();for(const r of ct.rows){const h=norm(r[cidx.handle]);if(h)accounts.set(h,{handle:String(r[cidx.handle]??"").trim().replace(/^@/,""),link:cidx.link>=0?String(r[cidx.link]??"").trim():""});}
+   const profileFor=new Map();for(const r of pt.rows){const h=norm(r[pidx.handle]);if(h&&!profileFor.has(h))profileFor.set(h,r);}
+   let matched=0,templatesAssigned=0,created=0,replaced=0;
+   for(const [h,a] of accounts){
+    let row=profileFor.get(h);
+    if(!row){
+     const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim()));
+     if(template){row=template;templatesAssigned++;}
+     else{row=Array(pt.headers.length).fill("");pt.rows.push(row);created++;}
+     row[pidx.handle]=a.handle;row[pidx.assigned]=a.handle;row[pidx.status]=templatesAssigned&&row[pidx.image]||row[pidx.bio]||row[pidx.fullname]||row[pidx.caption]?"assigned":"pending";
+     profileFor.set(h,row);
+    }
+    matched++;
+    if(a.link)row[pidx.link]=a.link;
+    const replaceText=value=>{let s=String(value??""),before=s;s=s.replace(/@(?:username|bsky_username|bsky_handle|handle)\b/gi,"@"+a.handle).replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle).replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,a.link);if(s!==before)replaced++;return s;};
+    row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.fullname]=replaceText(row[pidx.fullname]);row[pidx.caption]=replaceText(row[pidx.caption]);
+    if(!String(row[pidx.caption]??"").trim())row[pidx.caption]=row[pidx.bio]??"";
    }
+   const unusedTemplates=pt.rows.filter(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim())).length;
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});const sync=await dispatchMegaSync(env);
-   return json({ok:true,matched,createdProfiles:created,linksInherited:links,placeholderFieldsUpdated:replaced,unmatched,megaSync:sync});
+   return json({ok:true,matched,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,unusedTemplates,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
    const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
