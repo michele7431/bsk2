@@ -402,6 +402,34 @@ export default {async fetch(req,env){
    const sync=await dispatchMegaSync(env);
    return json({ok:true,deletedAccount:removedHandle||null,deletedReports:cleaned.Report,deletedPostAnalytics:cleaned.PostAnalytics,megaSync:sync});
   }
+  if(p==="/api/admin/profiledata-set-fullname"&&req.method==="POST"){
+   const body=await req.json(),target=String(body.handle||"").trim().replace(/^@/,"").toLowerCase(),fullname=String(body.fullname||"").trim();
+   if(!target||!fullname)return err("Both handle and fullname are required");
+   const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase();
+   const ct=await getTable(env,"Credentials"),pt=await getTable(env,"Profiledata");
+   const ci=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle");
+   if(ci<0)return err("Credentials must contain BSKY_HANDLE");
+   let cfi=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="fullname");
+   if(cfi<0){cfi=ct.headers.length;ct.headers.push("FULLNAME");}
+   const accountRows=ct.rows.filter(r=>norm(r[ci])===target);
+   if(!accountRows.length)return err("No Credentials row found for "+target,404);
+   const pi=pt.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle");
+   let ai=pt.headers.findIndex(h=>String(h).trim().toLowerCase()==="assigned_to");
+   let pfi=pt.headers.findIndex(h=>String(h).trim().toLowerCase()==="fullname");
+   if(pi<0){pt.headers.push("BSKY_HANDLE");}
+   if(ai<0){pt.headers.push("ASSIGNED_TO");}
+   if(pfi<0){pfi=pt.headers.length;pt.headers.push("FULLNAME");}
+   const handleIndex=pt.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle");
+   ai=pt.headers.findIndex(h=>String(h).trim().toLowerCase()==="assigned_to");
+   let matchedProfiles=0;
+   for(const row of accountRows)row[cfi]=fullname;
+   for(const row of pt.rows)if(norm(row[handleIndex])===target||norm(row[ai])===target){row[pfi]=fullname;matchedProfiles++;}
+   if(!matchedProfiles){const row=Array(pt.headers.length).fill("");row[handleIndex]=accountRows[0][ci];row[ai]=accountRows[0][ci];row[pfi]=fullname;pt.rows.push(row);matchedProfiles=1;}
+   await saveTable(env,"Credentials",{headers:ct.headers,rows:ct.rows});
+   await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});
+   const megaSync=await dispatchMegaSync(env);
+   return json({ok:true,handle:accountRows[0][ci],fullname,credentialRowsUpdated:accountRows.length,profileRowsUpdated:matchedProfiles,megaSync});
+  }
   if(p==="/api/admin/profiledata-sync"&&req.method==="POST"){
    const pt=await getTable(env,"Profiledata"),ct=await getTable(env,"Credentials");
    const ensure=(name)=>{let i=pt.headers.findIndex(x=>String(x).trim().toLowerCase()===name.toLowerCase());if(i<0){pt.headers.push(name);i=pt.headers.length-1;}return i;};
