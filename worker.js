@@ -248,7 +248,7 @@ export default {async fetch(req,env){
     if(String(row[pidx.link]??"").trim()!==canonicalLink){row[pidx.link]=canonicalLink;linkUpdated++;rowChanged=true;}
     // Make a readable display label from the handle. This is generated, not a verified legal name.
     const rawHandle=a.handle.replace(/^@/,"").replace(/\.bsky\.social$/i,"").split(".")[0];
-    const commonWords=("angel wild coastal wifey jo sultry sabel queen princess baby sweet lovely sexy dark blue red pink black white golden silver rose bella luna star moon sky ocean beach honey love official real model girl lady beauty gorgeous glam urban cyber dream little big happy cute hot classy elegant diva fox wolf tiger kitty cat doll summer winter autumn spring crystal ruby diamond pearl velvet sugar spice cherry candy bunny storm fire ice night light dawn dusk cloud rain snow sunshine butterfly magic fairy goddess empress king royal sweetie babe").split(" ");
+    const commonWords=("elise alexander angel wild coastal wifey jo sultry sabel queen princess baby sweet lovely sexy dark blue red pink black white golden silver rose bella luna star moon sky ocean beach honey love official real model girl lady beauty gorgeous glam urban cyber dream little big happy cute hot classy elegant diva fox wolf tiger kitty cat doll summer winter autumn spring crystal ruby diamond pearl velvet sugar spice cherry candy bunny storm fire ice night light dawn dusk cloud rain snow sunshine butterfly magic fairy goddess empress king royal sweetie babe").split(" ");
     const splitHandleWords=input=>{
      const s=String(input??"").replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[._-]+/g," ").replace(/(\d+)/g," $1 ").trim();
      return s.split(/\s+/).flatMap(token=>{
