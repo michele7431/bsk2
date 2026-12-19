@@ -19,8 +19,8 @@ for name, table in data["tables"].items():
 print("Validated source database:")
 for name, table in data["tables"].items():
     print(f" {name}: {len(table['rows'])} rows")
-if os.getenv("CONFIRM_KV_SYNC", os.getenv("CONFIRM_D1_IMPORT", "")).lower() != "true":
-    raise SystemExit("Set CONFIRM_KV_SYNC=true to authorize sync.")
+if os.getenv("CONFIRM_STORAGE_SYNC", os.getenv("CONFIRM_KV_SYNC", os.getenv("CONFIRM_D1_IMPORT", ""))).lower() != "true":
+    raise SystemExit("Set CONFIRM_STORAGE_SYNC=true to authorize sync.")
 
 response = requests.post(
     base + "/api/admin/sync",
