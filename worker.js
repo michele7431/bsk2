@@ -432,6 +432,7 @@ export default {async fetch(req,env){
    const megaSync=await dispatchMegaSync(env);
    return json({ok:true,handle:accountRows[0][ci],fullname,credentialRowsUpdated:accountRows.length,profileRowsUpdated:matchedProfiles,megaSync});
   }
+  // Per-account one-time provisioning is tracked in Credentials.PROFILE_SETUP_STATUS / PROFILE_SETUP_AT.
   if(p==="/api/admin/profiledata-sync"&&req.method==="POST"){
    const pt=await getTable(env,"Profiledata"),ct=await getTable(env,"Credentials");
    const ensure=(name)=>{let i=pt.headers.findIndex(x=>String(x).trim().toLowerCase()===name.toLowerCase());if(i<0){pt.headers.push(name);i=pt.headers.length-1;}return i;};
