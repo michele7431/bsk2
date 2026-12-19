@@ -453,9 +453,10 @@ export default {async fetch(req,env){
     for(const [,account] of batch)url.searchParams.append("actors",account.handle);
     try{const response=await fetch(url.toString(),{headers:{"Accept":"application/json"}});if(response.ok){const payload=await response.json();for(const profile of payload.profiles||[]){const displayName=String(profile.displayName??"").replace(/[\r\n]+/g," ").trim();if(displayName){const key=norm(profile.handle);if(key)profileNames.set(key,displayName);}}}}catch(error){console.warn("Bluesky display-name lookup failed; using local name splitter:",String(error));}
    }
-   let matched=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0,credentialsNamesUpdated=0,namesResolved=0,namesFallback=0;
+   let matched=0,existingRowsMatched=0,unmatchedAccounts=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0,credentialsNamesUpdated=0,namesResolved=0,namesFallback=0;
    for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
     let row=profileFor.get(h),rowChanged=false;
+    if(row)existingRowsMatched++;else unmatchedAccounts++;
     const hasData=r=>[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim());
     const takeTemplate=()=>{const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&hasData(r));if(!template)return null;template[pidx.handle]=a.handle;template[pidx.assigned]=a.handle;template[pidx.status]="assigned";templatesAssigned++;return template;};
     if(row&&!hasData(row)){
@@ -536,7 +537,7 @@ export default {async fetch(req,env){
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});
    await saveTable(env,"Credentials",{headers:ct.headers,rows:ct.rows});
    const sync=await dispatchMegaSync(env);
-   return json({ok:true,matched,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,credentialsNamesUpdated,namesResolved,namesFallback,unusedTemplates,megaSync:sync});
+   return json({ok:true,matched,existingRowsMatched,unmatchedAccounts,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,credentialsNamesUpdated,namesResolved,namesFallback,unusedTemplates,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
    const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
