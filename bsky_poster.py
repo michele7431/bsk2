@@ -2407,9 +2407,26 @@ def release_url_claim(entry):
 #  LINK PREVIEW
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _preview_error_is_retryable(exc):
+    """Avoid wasting retries on permanent HTTP errors and DNS failures."""
+    if isinstance(exc, requests.exceptions.HTTPError):
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        return status in (408, 425, 429) or (status is not None and status >= 500)
+    message = str(exc).lower()
+    permanent_dns = (
+        "nameresolutionerror", "failed to resolve", "name or service not known",
+        "getaddrinfo failed", "temporary failure in name resolution",
+    )
+    if any(marker in message for marker in permanent_dns):
+        return False
+    return isinstance(exc, requests.exceptions.RequestException)
+
+
 def fetch_link_metadata(url, timeout=20):
     last_exc = None
+    attempts_made = 0
     for attempt in range(1, LINK_PREVIEW_MAX_RETRIES + 1):
+        attempts_made = attempt
         try:
             resp = requests.get(
                 CARDYB_EXTRACT_URL,
@@ -2428,19 +2445,24 @@ def fetch_link_metadata(url, timeout=20):
         except (requests.exceptions.RequestException, ValueError) as exc:
             last_exc = exc
             print(f"Attempt {attempt}/{LINK_PREVIEW_MAX_RETRIES} to fetch via cardyb failed: {exc}")
-            if attempt < LINK_PREVIEW_MAX_RETRIES:
-                delay = LINK_PREVIEW_RETRY_DELAY * (2 ** (attempt - 1))
-                print(f"Retrying in {delay}s…")
-                time.sleep(delay)
+            if attempt >= LINK_PREVIEW_MAX_RETRIES or not _preview_error_is_retryable(exc):
+                if not _preview_error_is_retryable(exc):
+                    print("[preview] Cardyb error is not retryable; moving to direct-site fallback.")
+                break
+            delay = LINK_PREVIEW_RETRY_DELAY * (2 ** (attempt - 1))
+            print(f"Retrying in {delay}s…")
+            time.sleep(delay)
 
-    print(f"cardyb extraction failed after {LINK_PREVIEW_MAX_RETRIES} attempts ({last_exc}); "
+    print(f"cardyb extraction failed after {attempts_made} attempt(s) ({last_exc}); "
           f"falling back to manual scrape.")
     return _fetch_link_metadata_manual(url, timeout)
 
 
 def _fetch_link_metadata_manual(url, timeout=20):
     last_exc = None
+    attempts_made = 0
     for attempt in range(1, LINK_PREVIEW_MAX_RETRIES + 1):
+        attempts_made = attempt
         try:
             resp = requests.get(url, headers=REQUEST_HEADERS, timeout=timeout, allow_redirects=True)
             resp.raise_for_status()
@@ -2448,13 +2470,17 @@ def _fetch_link_metadata_manual(url, timeout=20):
         except requests.exceptions.RequestException as exc:
             last_exc = exc
             print(f"Attempt {attempt}/{LINK_PREVIEW_MAX_RETRIES} to manually fetch {url} failed: {exc}")
-            if attempt < LINK_PREVIEW_MAX_RETRIES:
-                delay = LINK_PREVIEW_RETRY_DELAY * (2 ** (attempt - 1))
-                print(f"Retrying in {delay}s…")
-                time.sleep(delay)
+            if attempt >= LINK_PREVIEW_MAX_RETRIES or not _preview_error_is_retryable(exc):
+                if not _preview_error_is_retryable(exc):
+                    print("[preview] Direct-site error is not retryable; stopping retries.")
+                break
+            delay = LINK_PREVIEW_RETRY_DELAY * (2 ** (attempt - 1))
+            print(f"Retrying in {delay}s…")
+            time.sleep(delay)
 
     raise NoPreviewError(
-        f"Failed to fetch {url} after {LINK_PREVIEW_MAX_RETRIES} attempts (cardyb + manual)"
+        f"Failed to fetch {url} after {attempts_made} direct-site attempt(s) "
+        f"(Cardyb + manual fallback)"
     ) from last_exc
 
 
@@ -2690,6 +2716,10 @@ def wait_for_og_preview(client, url, cfg, max_checks=None):
                   f"(title={'yes' if has_title else 'no'}, image={'yes' if thumb else 'no'}).")
         except Exception as exc:
             print(f"[og-preview] check {attempt} failed: {type(exc).__name__}: {exc}")
+            if isinstance(exc, NoPreviewError):
+                print("[og-preview] URL is unreachable or metadata service rejected it; "
+                      "stopping OG checks and using the configured fallback.")
+                break
         if max_checks is not None and attempt >= max_checks:
             print(f"[og-preview] reached fallback limit ({max_checks} checks).")
             break
@@ -3859,7 +3889,22 @@ def run_pin_preview(client, handle, cfg):
                 )
 
         tags = get_account_hashtags() if cfg["hashtags_enabled_link"] else []
-        tb = build_link_caption_text(resolve_body_caption(""), tags,
+        caption = resolve_body_caption("")
+        # Pinned previews are link posts too: when link auto-captioning is on,
+        # do not let an empty sheet caption suppress the preview's useful text.
+        if not caption and cfg.get("caption_enabled", True) and cfg.get("auto_caption_enabled_link", True):
+            caption = ""
+            if profile_entry:
+                caption = (profile_entry.get("bio") or profile_entry.get("name") or "").strip()
+            if not caption and mode == "og" and preview:
+                caption = "\n".join(
+                    part.strip() for part in
+                    (preview.get("title", ""), preview.get("description", "")) if part and part.strip()
+                )
+            if not caption:
+                caption = generate_body_caption()
+            print("[pin-preview] auto-caption enabled; using Profiledata/preview text fallback.")
+        tb = build_link_caption_text(caption, tags,
                                      fallback_url=(link_url if embed is None else None))
         resp = client.send_post(text=tb, embed=embed)
     except LinkPreviewNotReady as exc:
