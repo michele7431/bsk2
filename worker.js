@@ -36,10 +36,16 @@ async function saveTable(env,n,table){
  const value={headers:Array.isArray(table.headers)?table.headers:[],rows:Array.isArray(table.rows)?table.rows:[]};
  const serialized=JSON.stringify(value),bytes=new TextEncoder().encode(serialized).byteLength;
  if(bytes>25*1024*1024)throw Error("Table "+n+" exceeds Cloudflare KV's 25 MiB value limit");
+ // Avoid spending two KV writes when a caller saves an unchanged table (common in profile sync).
+ // The read is intentional: on Free, writes are the tighter daily quota.
+ const previous=await env.SETTINGS.get(keyFor(n));
+ if(previous===serialized)return {unchanged:true};
  const names=await getNames(env),isNew=!names.some(x=>x.toLowerCase()===String(n).toLowerCase());
+ // Mark dirty before publishing the table so a concurrent MEGA->KV snapshot cannot overwrite it.
  await markDirty(env,n);
  await env.SETTINGS.put(keyFor(n),serialized);
  if(isNew){names.push(n);await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));}
+ return {unchanged:false};
 }
 async function ensureTable(env,n){const t=await getTable(env,n);if(!t.headers.length&&!t.rows.length)await saveTable(env,n,{headers:[],rows:[]});}
 async function allTables(env){
@@ -95,7 +101,11 @@ export default {async fetch(req,env){
   if(p==="/api/sheets/spreadsheets:batchUpdate"&&req.method==="POST"){const b=await req.json();for(const x of b.requests||[])if(x.addSheet?.properties?.title)await ensureTable(env,x.addSheet.properties.title);return json({replies:[]});}
   if(p==="/api/admin/workflows"&&req.method==="GET"){const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/runs?per_page=20",{headers:{"Accept":"application/vnd.github+json","User-Agent":"bluesky-poster-dashboard"}});if(!r.ok)return err("GitHub Actions API returned "+r.status,502);const x=await r.json();return json({workflow_runs:(x.workflow_runs||[]).map(w=>({id:w.id,name:w.name,path:w.path,head_branch:w.head_branch,created_at:w.created_at,status:w.status,conclusion:w.conclusion,html_url:w.html_url}))});}
   if(p==="/api/admin/summary"&&req.method==="GET"){
-   const names=await getNames(env),tables=await allTables(env),rows=Object.values(tables).reduce((s,t)=>s+t.rows.length,0);
+   // The overview needs only the metadata plus two small operational tables.
+   // Loading every table here multiplied dashboard refresh reads unnecessarily.
+   const names=await getNames(env),wanted=names.filter(n=>["credentials","postplan"].includes(String(n).toLowerCase()));
+   const loaded=await Promise.all(wanted.map(async n=>[n,await getTable(env,n)]));
+   const tables=Object.fromEntries(loaded),rows=Object.values(tables).reduce((s,t)=>s+t.rows.length,0);
    const find=(n)=>Object.keys(tables).find(x=>x.toLowerCase()===n.toLowerCase());
    const count=(n,h)=>{const k=find(n);if(!k)return 0;const t=tables[k],i=t.headers.findIndex(x=>String(x).trim().toLowerCase()===h.toLowerCase());return t.rows.filter(x=>i>=0&&x[i]).length;};
    return json({tables:names.length,tableNames:names,rows,accounts:count("Credentials","BSKY_HANDLE"),posts:count("PostPlan","File Name"),storage:"Cloudflare KV"});
