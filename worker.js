@@ -43,7 +43,13 @@ async function saveTable(env,n,table){
  const names=await getNames(env),isNew=!names.some(x=>x.toLowerCase()===String(n).toLowerCase());
  // Mark dirty before publishing the table so a concurrent MEGA->KV snapshot cannot overwrite it.
  await markDirty(env,n);
- await env.SETTINGS.put(keyFor(n),serialized);
+ try{
+  await env.SETTINGS.put(keyFor(n),serialized);
+ }catch(writeError){
+  // Do not leave a stale dirty marker behind when the table value itself was rejected.
+  try{await env.SETTINGS.delete(dirtyKeyFor(n));}catch{}
+  throw writeError;
+ }
  if(isNew){names.push(n);await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));}
  return {unchanged:false};
 }
@@ -325,5 +331,9 @@ export default {async fetch(req,env){
    return json({ok:true,mode:"kv-snapshot",tables:names.length,rows:entries.reduce((s,[,t])=>s+t.rows.length,0),skippedDirtyTables:skipped,storage:"cloudflare-kv"});
   }
   return err("Not found",404);
- }catch(e){return err(e?.message||"Internal error",500);}
+ }catch(e){
+  const message=String(e?.message||"Internal error");
+  const quota=/quota|limit exceeded|too many requests|daily limit|\b429\b/i.test(message);
+  return err(quota?"Cloudflare KV has rejected this operation because a usage limit was reached. The change was not confirmed as saved; the canonical MEGA database has not been modified by this request. Try again after the UTC daily reset.":message,quota?429:500);
+ }
 }};
