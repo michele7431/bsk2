@@ -108,6 +108,32 @@ def main():
                 allocations[table_key][i] = available[i * chunk:(i + 1) * chunk]
         available_by_table[table_key] = (url_idx, status_idx, available)
 
+    # Allocate independent hashtag sets to batches so parallel account runners
+    # never claim the same set from their isolated database snapshots.
+    hashtag_key = key_for(tables, "HashTag")
+    if hashtag_key is not None:
+        table = tables[hashtag_key]
+        headers = table.setdefault("headers", [])
+        upper = [str(x).strip().upper() for x in headers]
+        if "HASHTAGS" in upper:
+            if "STATUS" not in upper:
+                headers.append("status")
+                upper.append("STATUS")
+            tags_idx, status_idx = upper.index("HASHTAGS"), upper.index("STATUS")
+            available = []
+            for idx, row in enumerate(table.setdefault("rows", [])):
+                raw = row[tags_idx] if tags_idx < len(row) else ""
+                status = str(row[status_idx] if status_idx < len(row) else "").strip().lower()
+                if raw and status not in ("posted", "used", "uncertain") and not status.startswith("claimed_"):
+                    available.append(idx + 2)
+            allocations[hashtag_key] = [[] for _ in batches]
+            if available:
+                chunk = math.ceil(len(available) / len(batches))
+                for i in range(len(batches)):
+                    allocations[hashtag_key][i] = available[i * chunk:(i + 1) * chunk]
+            available_by_table[hashtag_key] = (tags_idx, status_idx, available)
+            print(f"Allocated {len(available)} unused hashtag sets across {len(batches)} batches.")
+
     # Persist any newly-added Status headers in the canonical baseline.
     write(database_path, base)
 
