@@ -3206,7 +3206,7 @@ def claim_profile_row(handle, cfg):
     values = sheets_get(qrange(tab, "A:ZZ")).get("values", [])
     header = hmap(values)
     img_c  = header.get("IMAGE_FILENAME") or header.get("IMAGE FILENAME")
-    bio_c  = header.get("BIO")
+    bio_c  = header.get("BIO") or header.get("CAPTION") or header.get("DESCRIPTION")
     name_c = header.get("FULLNAME") or header.get("FULL_NAME") or header.get("FULL NAME")
     asg_c  = header.get("ASSIGNED_TO")
     if img_c is None or asg_c is None:
@@ -3230,16 +3230,19 @@ def claim_profile_row(handle, cfg):
         hcol = header.get("BSKY_HANDLE") or header.get("HANDLE")
         # 1) Profiledata row that lists THIS handle → use exactly that row.
         if hcol:
+            # An exact BSKY_HANDLE row is authoritative even when IMAGE_FILENAME
+            # is blank. Bio/name/pronouns can still be updated without an avatar.
             hrows = [r for r in range(2, len(values) + 1)
-                     if _normalize_handle(cell(values, r, hcol)) == me and cell(values, r, img_c)]
+                     if _normalize_handle(cell(values, r, hcol)) == me]
             if hrows:
                 r = hrows[0]
                 owner = _normalize_handle(cell(values, r, asg_c))
-                if owner == me:
-                    return row_dict(r, new=False)      # already set up → skip
-                sheets_update(qrange(tab, f"{col_letter(asg_c)}{r}"), [[handle.lstrip("@")]])
-                print(f"[profile-debug] {handle} → Profiledata row {r} (BSKY_HANDLE match, "
-                      f"name={cell(values, r, name_c)!r}).")
+                if owner != me:
+                    sheets_update(qrange(tab, f"{col_letter(asg_c)}{r}"), [[handle.lstrip("@")]])
+                print(f"[profile-debug] {handle} → Profiledata row {r} (exact BSKY_HANDLE match, "
+                      f"image={cell(values, r, img_c)!r}, name={cell(values, r, name_c)!r}).")
+                # Explicit per-handle rows are desired profile data, not a one-time
+                # queue item. Re-apply them when FORCE_SETUP is enabled.
                 return row_dict(r, new=True)
         if not hcol:
             print(f"Warning: '{tab}' has no BSKY_HANDLE column — profile setup skipped. "
@@ -3683,6 +3686,14 @@ def run_profile_setup(client, handle, cfg):
         print("[profile-debug] first-time profile setup → updating avatar, name, bio, pronouns.")
     print(f"[profile-debug] Using Profiledata row {entry['row']}: "
           f"image={entry['image']!r} name={entry['name']!r} bio={entry['bio'][:60]!r}")
+
+    # A missing image must not block text profile updates. The avatar is
+    # changed only when this matching Profiledata row names an image.
+    if not str(entry.get("image") or "").strip():
+        if need_avatar or need_banner:
+            print(f"[profile-debug] no IMAGE_FILENAME for {handle}; updating text fields only.")
+        need_avatar = False
+        need_banner = False
 
     local = None
     try:
