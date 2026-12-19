@@ -221,41 +221,35 @@ export default {async fetch(req,env){
    const pidx={handle:ensure("BSKY_HANDLE"),image:ensure("IMAGE_FILENAME"),bio:ensure("BIO"),fullname:ensure("FULLNAME"),caption:ensure("CAPTION"),link:ensure("LINK_URL"),assigned:ensure("ASSIGNED_TO"),status:ensure("STATUS")};
    const ch=ct.headers.map(x=>String(x).trim().toLowerCase()),cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url")};
    if(cidx.handle<0)return err("Credentials must contain BSKY_HANDLE");
-   const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase();
-   const accounts=new Map();for(const r of ct.rows){const h=norm(r[cidx.handle]);if(h)accounts.set(h,{handle:String(r[cidx.handle]??"").trim().replace(/^@/,""),link:cidx.link>=0?String(r[cidx.link]??"").trim():""});}
-   const profileFor=new Map();for(const r of pt.rows){const h=norm(r[pidx.handle]);if(h&&!profileFor.has(h))profileFor.set(h,r);}
-   let matched=0,templatesAssigned=0,created=0,replaced=0;
+   const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\\/\\/(?:www\\.)?bsky\\.app\\/profile\\//i,"").replace(/\\/$/,"").toLowerCase();
+   const accounts=new Map();for(const r of ct.rows){const raw=String(r[cidx.handle]??"").trim().replace(/^@/,"");const h=norm(raw);if(h)accounts.set(h,{handle:raw,link:"https://bsky.app/profile/"+raw});}
+   const profileFor=new Map();for(const r of pt.rows){const h=norm(r[pidx.handle])||norm(r[pidx.assigned]);if(h&&!profileFor.has(h)){if(!norm(r[pidx.handle]))r[pidx.handle]=String(r[pidx.assigned]??"").trim().replace(/^@/,"");profileFor.set(h,r);}}
+   let matched=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0;
    for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
-    let row=profileFor.get(h);
+    let row=profileFor.get(h),rowChanged=false;
     const hasData=r=>[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim());
+    const takeTemplate=()=>{const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&hasData(r));if(!template)return null;template[pidx.handle]=a.handle;template[pidx.assigned]=a.handle;template[pidx.status]="assigned";templatesAssigned++;return template;};
     if(row&&!hasData(row)){
-     const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&hasData(r));
-     if(template){
-      for(const col of [pidx.image,pidx.bio,pidx.fullname,pidx.caption])if(String(template[col]??"").trim())row[col]=template[col];
-      template[pidx.assigned]=a.handle;template[pidx.status]="assigned";templatesAssigned++;
-     }
+     const template=takeTemplate();
+     if(template&&template!==row){for(const col of [pidx.image,pidx.bio,pidx.fullname,pidx.caption])if(String(template[col]??"").trim())row[col]=template[col];template[pidx.handle]="";template[pidx.assigned]=a.handle;template[pidx.status]="template_used";rowChanged=true;}
     }
-    if(!row){
-     const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&hasData(r));
-     if(template){row=template;templatesAssigned++;}
-     else{row=Array(pt.headers.length).fill("");pt.rows.push(row);created++;}
-     row[pidx.handle]=a.handle;profileFor.set(h,row);
-    }
+    if(!row){row=takeTemplate();if(!row){row=Array(pt.headers.length).fill("");pt.rows.push(row);created++;}row[pidx.handle]=a.handle;profileFor.set(h,row);rowChanged=true;}
     matched++;
-    if(!String(row[pidx.assigned]??"").trim())row[pidx.assigned]=a.handle;
+    if(norm(row[pidx.handle])!==h){row[pidx.handle]=a.handle;rowChanged=true;}
+    if(String(row[pidx.assigned]??"").trim()!==a.handle){row[pidx.assigned]=a.handle;rowChanged=true;}
     const hasProfileData=hasData(row);
-    if(!String(row[pidx.status]??"").trim())row[pidx.status]=hasProfileData?"assigned":"pending";
-    if(a.link)row[pidx.link]=a.link;
-    const accountLink=a.link&&!/^https?:\/\//i.test(a.link)?"https://"+a.link:a.link;
+    if(!String(row[pidx.status]??"").trim()||String(row[pidx.status]).toLowerCase()==="pending"){row[pidx.status]=hasProfileData?"assigned":"pending";rowChanged=true;}
+    const canonicalLink=a.link;
+    if(String(row[pidx.link]??"").trim()!==canonicalLink){row[pidx.link]=canonicalLink;linkUpdated++;rowChanged=true;}
     const replaceText=value=>{let s=String(value??""),before=s;
-     // Replace mentions first; the domain matcher below ignores the inserted @handle.
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
-      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle);
-     if(accountLink)s=s.replace(/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/gi,accountLink);
-     s=s.replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,accountLink);
-     if(s!==before)replaced++;return s;};
+      .replace(/\\{\\{?(?:username|bsky_username|bsky_handle|handle)\\}\\}?/gi,a.handle);
+     s=s.replace(/(?:https?:\\/\\/|www\\.)[^\\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}(?:\\/[^\\s<>"']*)?/gi,canonicalLink);
+     s=s.replace(/\\{\\{?(?:link|url|link_url)\\}\\}?|\\[(?:link|url|link_url)\\]|\\bLINK_URL\\b/gi,canonicalLink);
+     if(s!==before){replaced++;rowChanged=true;}return s;};
     row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.fullname]=replaceText(row[pidx.fullname]);row[pidx.caption]=replaceText(row[pidx.caption]);
-    if(!String(row[pidx.caption]??"").trim())row[pidx.caption]=row[pidx.bio]??"";
+    if(!String(row[pidx.caption]??"").trim()&&String(row[pidx.bio]??"").trim()){row[pidx.caption]=row[pidx.bio];rowChanged=true;}
+    if(rowChanged)rowsUpdated++;
    }
    const unusedTemplates=pt.rows.filter(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim())).length;
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});const sync=await dispatchMegaSync(env);
