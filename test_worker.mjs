@@ -100,7 +100,7 @@ if (!overflowResponse.ok || overflowBody.storage !== "kv-overflow" || !overflowB
 }
 const fallbackTable = await worker.fetch(request("/api/admin/table?name=Settings"), overflowEnv);
 const fallbackBody = await fallbackTable.json();
-if (fallbackBody.rows[0][1] !== "changed") throw new Error("KV overflow fallback was not served to dashboard reads");
+if (fallbackBody.rows[0].data[1] !== "changed") throw new Error("KV overflow fallback was not served to dashboard reads");
 const fallbackExport = await worker.fetch(request("/api/admin/export"), overflowEnv);
 const fallbackExportBody = await fallbackExport.json();
 if (fallbackExportBody.tables.Settings.rows[0][1] !== "changed" || !fallbackExportBody.tableVersions.Settings) {
