@@ -312,7 +312,7 @@ jobs:
           set -euo pipefail
           python dashboard_export.py
           rclone --config "$RCLONE_CONFIG_PATH" copyto dashboard-data.json "$STATE_REMOTE:$MEGA_FOLDER/dashboard-data.json"
-      - name: Sync merged MEGA database into dashboard KV
+      - name: Sync merged MEGA database into dashboard storage
         continue-on-error: true
         env:
           POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
