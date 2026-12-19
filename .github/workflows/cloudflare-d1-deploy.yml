@@ -117,4 +117,24 @@ jobs:
               if not isinstance(payload.get("headers"),list) or not isinstance(payload.get("rows"),list):
                   raise SystemExit("Dashboard table endpoint failed for "+name)
           print("SUCCESS: all MEGA tables verified in Durable Objects/KV overflow; dashboard summary and core table endpoints passed.")
+      - name: Set Felicia Bridges display fullname
+        env:
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+          POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, requests
+          response = requests.post(
+              os.environ["POSTER_API_URL"].rstrip("/") + "/api/admin/profiledata-set-fullname",
+              headers={"X-API-Key": os.environ["POSTER_API_KEY"]},
+              json={"handle": "Feliciabridges", "fullname": "Felicia Bridges"},
+              timeout=120,
+          )
+          response.raise_for_status()
+          result = response.json()
+          if not result.get("ok") or result.get("fullname") != "Felicia Bridges":
+              raise SystemExit("Profile fullname update was not confirmed: " + str(result))
+          print("Updated Credentials and Profiledata:", result)
+          PY
           PY
