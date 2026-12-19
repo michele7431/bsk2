@@ -76,7 +76,12 @@ export default {async fetch(req,env){
  if(req.method==="OPTIONS")return new Response(null,{headers:CORS});
  const u=new URL(req.url),p=u.pathname;
  if(p==="/api/health"){const meta=await env.SETTINGS.get(META_KEY,"json");return json({ok:true,service:"bluesky-poster-api",database:"cloudflare-kv",snapshotReady:Array.isArray(meta?.tables),tables:meta?.tables?.length||0,source:"MEGA JSON"});}
- if(p==="/"||p==="/dashboard")return env.ASSETS?env.ASSETS.fetch(new Request(new URL("/index.html",req.url))):new Response("Dashboard assets not configured",{status:503});
+ if(p==="/"||p==="/dashboard"){
+   if(!env.ASSETS)return new Response("Dashboard assets not configured",{status:503});
+   const asset=await env.ASSETS.fetch(new Request(new URL("/index.html",req.url)));
+   const headers=new Headers(asset.headers);headers.set("Cache-Control","no-store, max-age=0, must-revalidate");headers.set("Pragma","no-cache");
+   return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
+  }
  if(!p.startsWith("/api/"))return err("Not found",404);
  if(!authorized(req,env))return err("Unauthorized",401);
  try{
@@ -108,11 +113,21 @@ export default {async fetch(req,env){
   if(p==="/api/admin/bulk"&&req.method==="POST"){
    const b=await req.json(),name=String(b.table||""),incoming=Array.isArray(b.rows)?b.rows:[],mode=["skip","update","add"].includes(b.duplicateMode)?b.duplicateMode:"skip";
    if(!name||!incoming.length)return err("Choose a table and provide at least one row");
-   const t=await getTable(env,name),rows=toRows(t),keyName=String(b.key||""),ki=t.headers.findIndex(h=>String(h).trim().toLowerCase()===keyName.toLowerCase());
+   const t=await getTable(env,name);
+   // Enforce the imported-account hashtag default server-side, not only in the dashboard UI.
+   const isCredentials=String(name).trim().toLowerCase()==="credentials";
+   let autoHashtagsIndex=-1;
+   if(isCredentials){
+    autoHashtagsIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="auto_hashtags");
+    if(autoHashtagsIndex<0){t.headers.push("AUTO_HASHTAGS");autoHashtagsIndex=t.headers.length-1;}
+   }
+   const rows=toRows(t),keyName=String(b.key||""),ki=t.headers.findIndex(h=>String(h).trim().toLowerCase()===keyName.toLowerCase());
    if(ki<0)return err("Duplicate-check column not found: "+keyName);
    const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase(),existing=new Map();for(const r of rows){const k=norm(r.data[ki]);if(k&&!existing.has(k))existing.set(k,r);}
    let added=0,updated=0,skipped=0;
-   for(const raw of incoming){const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??""),k=norm(row[ki]);if(!k){skipped++;continue;}const hit=existing.get(k);
+   for(const raw of incoming){const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
+    if(isCredentials&&autoHashtagsIndex>=0&&!String(row[autoHashtagsIndex]??"").trim())row[autoHashtagsIndex]="TRUE";
+    const k=norm(row[ki]);if(!k){skipped++;continue;}const hit=existing.get(k);
     if(hit&&mode==="skip"){skipped++;continue;}
     if(hit&&mode==="update"){for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)hit.data[i]=row[i];updated++;continue;}
     rows.push({row_num:rows.length+2,data:row});added++;if(!hit)existing.set(k,rows[rows.length-1]);
