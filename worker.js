@@ -260,7 +260,8 @@ export default {async fetch(req,env){
     const oldFullName=String(row[pidx.fullname]??"").trim();
     const replaceText=value=>{let s=String(value??""),before=s;
      if(oldFullName&&oldFullName.toLowerCase()!==handleName.toLowerCase()){
-      s=s.toLowerCase().split(oldFullName.toLowerCase()).join(handleName);
+      let at=s.toLowerCase().indexOf(oldFullName.toLowerCase());
+      while(at>=0){s=s.slice(0,at)+handleName+s.slice(at+oldFullName.length);at=s.toLowerCase().indexOf(oldFullName.toLowerCase(),at+handleName.length);}
      }
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
       .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle);
