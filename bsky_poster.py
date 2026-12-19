@@ -1769,7 +1769,6 @@ def claim_next_hashtag_set():
         return None
     header = hmap(values)
     tags_col, status_col = header.get("HASHTAGS"), header.get("STATUS")
-    count_col = header.get("COUNT")
     if tags_col is None or status_col is None:
         print("HashTag tab needs hashtags and status columns; automatic hashtag sets skipped.")
         return None
@@ -1788,8 +1787,7 @@ def claim_next_hashtag_set():
         if not tags:
             sheets_update(rng, [[""]])
             continue
-        _active_hashtag_set = {"row": row_num, "status_col": status_col,
-                               "count_col": count_col, "tags": tags}
+        _active_hashtag_set = {"row": row_num, "status_col": status_col, "tags": tags}
         print(f"Claimed HashTag set row {row_num} ({len(tags)} hashtags).")
         return _active_hashtag_set
     print("No unused hashtag sets remain in HashTag.")
@@ -1804,9 +1802,6 @@ def finish_active_hashtag_set(status="posted"):
     try:
         updates = [{"range": qrange(HASHTAG_TAB, f"{col_letter(item['status_col'])}{item['row']}"),
                     "values": [[status]]}]
-        if item.get("count_col"):
-            updates.append({"range": qrange(HASHTAG_TAB, f"{col_letter(item['count_col'])}{item['row']}"),
-                            "values": [[len(item['tags'])]]})
         sheets_batch_update_values(updates)
         print(f"HashTag row {item['row']} marked {status or 'pending'}.")
     except Exception as exc:
