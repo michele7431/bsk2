@@ -33,6 +33,8 @@ MEGA `database.json` remains the canonical backup and posting source of truth:
 3. Dashboard edits are written to the table's Durable Object, marked dirty atomically, and sent to the dashboard-save workflow. That workflow backs up the existing MEGA database before applying the snapshot and acknowledges the saved table versions.
 4. On first access after deployment, a missing Durable Object table can be bootstrapped from the existing KV snapshot. The existing `SETTINGS` binding is retained for this one-way compatibility migration; Durable Objects are the primary store once populated.
 
+After deploying the Worker migration, run **Actions → Restore MEGA database to dashboard storage** once to seed/verify every table from the canonical MEGA copy. This manual recovery workflow does not publish posts or modify MEGA. It refuses to report success if dirty dashboard tables cause the imported snapshot to differ. It can also be run later if the dashboard store ever needs to be rebuilt.
+
 Cloudflare's published Workers Free Durable Objects allowance includes 100,000 requests/day, 100,000 SQL rows written/day, and 5 GB total SQLite storage. These are finite daily/account limits, not unlimited capacity. The Worker also remains subject to its own Free request limit. SQLite-backed Durable Objects provide transactional, strongly consistent storage and support point-in-time recovery. The former D1 database remains unbound; this design does not require D1 or a paid Workers plan.
 
 ## GitHub repository secrets
