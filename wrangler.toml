@@ -15,7 +15,7 @@ binding = "SETTINGS"
 id = "da974d7ae8634b958ab31322ae9c578b"
 
 [[durable_objects.bindings]]
-binding = "TABLES"
+name = "TABLES"
 class_name = "TableStore"
 
 [[migrations]]
