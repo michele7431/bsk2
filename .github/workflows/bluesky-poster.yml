@@ -317,7 +317,7 @@ jobs:
         env:
           POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
           POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
-          CONFIRM_KV_SYNC: "true"
+          CONFIRM_STORAGE_SYNC: "true"
           MEGA_DB_PATH: database.json
         run: |
           set -euo pipefail
