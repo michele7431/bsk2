@@ -2,7 +2,9 @@ const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GE
 const PREFIX="db:v1:table:";
 const META_KEY="db:v1:meta";
 const DIRTY_PREFIX="db:v1:dirty:";
+const FALLBACK_PREFIX="db:v1:fallback:";
 const dirtyKeyFor=n=>DIRTY_PREFIX+encodeURIComponent(String(n));
+const fallbackKeyFor=n=>FALLBACK_PREFIX+encodeURIComponent(String(n));
 const json=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const err=(m,s=400)=>json({error:m},s);
 function authorized(req,env){const got=req.headers.get("X-API-Key")||(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");return !!env.POSTER_API_KEY&&got===env.POSTER_API_KEY;}
@@ -14,43 +16,221 @@ function parseRange(range){
  const a=co(parts[0]),b=co(parts[1]||parts[0]);return {table,c1:a.c||1,r1:a.r||1,c2:b.c,r2:b.r};
 }
 const keyFor=n=>PREFIX+encodeURIComponent(String(n));
+
+// One SQLite-backed Durable Object per table keeps writes isolated and strongly consistent.
+function encodeBase64(bytes){
+ let binary="";
+ for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+ return btoa(binary);
+}
+function decodeBase64(value){
+ const binary=atob(value),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
+export class TableStore {
+ constructor(ctx,env){
+  this.ctx=ctx;this.env=env;
+  ctx.blockConcurrencyWhile(async()=>{
+   ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+   ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS chunks (part INTEGER PRIMARY KEY, data TEXT NOT NULL)");
+  });
+ }
+ readState(){
+  return Object.fromEntries(this.ctx.storage.sql.exec("SELECT key,value FROM state").toArray().map(x=>[x.key,x.value]));
+ }
+ readSnapshot(){
+  const state=this.readState(),count=Number(state.chunkCount||0);
+  if(!count)return {exists:false,headers:[],rows:[],dirtyVersion:state.dirtyVersion||null,updatedAt:state.updatedAt||null};
+  const chunks=this.ctx.storage.sql.exec("SELECT data FROM chunks ORDER BY part").toArray();
+  if(chunks.length!==count)throw Error("Durable Object table snapshot is incomplete; refusing to return partial data");
+  const parts=chunks.map(x=>decodeBase64(x.data)),size=parts.reduce((n,x)=>n+x.length,0),all=new Uint8Array(size);
+  let offset=0;for(const part of parts){all.set(part,offset);offset+=part.length;}
+  const value=JSON.parse(new TextDecoder().decode(all));
+  if(!Array.isArray(value.headers)||!Array.isArray(value.rows))throw Error("Durable Object table snapshot has an invalid schema");
+  return {...value,exists:true,dirtyVersion:state.dirtyVersion||null,updatedAt:state.updatedAt||null};
+ }
+ writeSnapshot(body){
+  const value={headers:Array.isArray(body.headers)?body.headers:[],rows:Array.isArray(body.rows)?body.rows:[]};
+  const serialized=JSON.stringify(value),bytes=new TextEncoder().encode(serialized),old=this.readSnapshot();
+  const same=old.exists&&JSON.stringify({headers:old.headers,rows:old.rows})===serialized;
+  const dirtyVersion=body.markDirty===false?"":(body.dirtyVersion||crypto.randomUUID());
+  if(same&&String(old.dirtyVersion||"")===dirtyVersion)return {ok:true,unchanged:true,dirtyVersion:old.dirtyVersion||null};
+  const parts=[];
+  for(let i=0;i<bytes.length;i+=256*1024)parts.push(encodeBase64(bytes.subarray(i,i+256*1024)));
+  this.ctx.storage.transactionSync(()=>{
+   this.ctx.storage.sql.exec("DELETE FROM chunks");
+   for(let i=0;i<parts.length;i++)this.ctx.storage.sql.exec("INSERT INTO chunks(part,data) VALUES(?,?)",i,parts[i]);
+   const put=(key,val)=>this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",key,String(val));
+   put("chunkCount",parts.length);put("dirtyVersion",dirtyVersion);put("updatedAt",new Date().toISOString());
+  });
+  return {ok:true,unchanged:false,dirtyVersion:dirtyVersion||null,chunks:parts.length,bytes:bytes.length};
+ }
+ clearDirty(version){
+  const state=this.readState(),current=state.dirtyVersion||"";
+  if(!current||current!==String(version||""))return {ok:true,cleared:false};
+  this.ctx.storage.transactionSync(()=>{
+   this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES('dirtyVersion','') ON CONFLICT(key) DO UPDATE SET value=''");
+   this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES('updatedAt',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",new Date().toISOString());
+  });
+  return {ok:true,cleared:true};
+ }
+ async fetch(request){
+  try{
+   const url=new URL(request.url);
+   if(url.pathname==="/table"&&request.method==="GET")return json(this.readSnapshot());
+   if(url.pathname==="/table"&&request.method==="PUT")return json(this.writeSnapshot(await request.json()));
+   if(url.pathname==="/status"&&request.method==="GET"){const s=this.readState();return json({dirtyVersion:s.dirtyVersion||null,updatedAt:s.updatedAt||null,chunkCount:Number(s.chunkCount||0)});}
+   if(url.pathname==="/mark-synced"&&request.method==="POST")return json(this.clearDirty((await request.json()).version));
+   return err("Not found",404);
+  }catch(e){return err(e?.message||"Durable Object storage error",500);}
+ }
+}
+async function doTableRequest(env,name,path,method="GET",body){
+ const stub=env.TABLES.getByName(String(name));
+ const response=await stub.fetch(new Request("https://table-store"+path,{method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)}));
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||"Durable Object table request failed");
+ return result;
+}
+async function getDoTable(env,name){
+ return doTableRequest(env,name,"/table","GET");
+}
+async function putDoTable(env,name,table,dirtyVersion=null){
+ return doTableRequest(env,name,"/table","PUT",{headers:table.headers,rows:table.rows,dirtyVersion,markDirty:!!dirtyVersion});
+}
+async function updateDoRegistry(env,names,counts={}){
+ const current=await getDoTable(env,"__registry");
+ const rows=(current.rows||[]).filter(r=>names.some(n=>String(n).toLowerCase()===String(r[0]||"").toLowerCase()));
+ for(const name of names){
+  const hit=rows.find(r=>String(r[0]).toLowerCase()===String(name).toLowerCase());
+  const count=Number(counts[name]??hit?.[1]??0);
+  if(hit)hit[1]=count;else rows.push([name,count]);
+ }
+ await putDoTable(env,"__registry",{headers:["TABLE_NAME","ROW_COUNT"],rows},null);
+}
 async function getDirty(env){
- const names=await getNames(env),pairs=await Promise.all(names.map(async n=>[n,await env.SETTINGS.get(dirtyKeyFor(n))]));
+ const names=await getNames(env);
+ if(env.TABLES){
+  // Lazy-migrate legacy KV tables and their dirty markers before any MEGA snapshot can overwrite them.
+  const pairs=await Promise.all(names.map(async n=>{const table=await getTable(env,n);return [n,table._dirtyVersion||null];}));
+  return Object.fromEntries(pairs.filter(([,v])=>v));
+ }
+ const pairs=await Promise.all(names.map(async n=>[n,await env.SETTINGS.get(dirtyKeyFor(n))]));
  return Object.fromEntries(pairs.filter(([,v])=>v));
 }
-async function markDirty(env,n){const v=crypto.randomUUID();await env.SETTINGS.put(dirtyKeyFor(n),v);return v;}
+async function markDirty(env,n){
+ const v=crypto.randomUUID();
+ if(env.TABLES){await doTableRequest(env,n,"/table","PUT",{headers:(await getTable(env,n)).headers,rows:(await getTable(env,n)).rows,dirtyVersion:v,markDirty:true});return v;}
+ await env.SETTINGS.put(dirtyKeyFor(n),v);return v;
+}
 async function getNames(env){
+ if(env.TABLES){
+  let names=[];
+  try{const registry=await getDoTable(env,"__registry");if(registry.exists)names=(registry.rows||[]).map(r=>String(r[0]||"")).filter(Boolean);}catch{}
+  if(env.SETTINGS){
+   try{
+    const meta=await env.SETTINGS.get(META_KEY,"json");
+    if(Array.isArray(meta?.tables)){
+     const merged=[...new Set([...names,...meta.tables])];
+     if(merged.length!==names.length)try{await updateDoRegistry(env,merged,{});}catch{}
+     return merged;
+    }
+   }catch{/* KV may be over its Free read quota; MEGA sync can still seed Durable Objects. */}
+  }
+  return names;
+ }
  const meta=await env.SETTINGS.get(META_KEY,"json");
  if(Array.isArray(meta?.tables))return meta.tables;
  return [];
 }
 async function getTable(env,n){
+ if(env.TABLES){
+  let fallback=null;
+  if(env.SETTINGS){try{fallback=await env.SETTINGS.get(fallbackKeyFor(n),"json");}catch{}}
+  let stored;
+  try{stored=await getDoTable(env,n);}catch(e){
+   if(fallback&&fallback.source==="kv-overflow")return {...fallback,_dirtyVersion:fallback.dirtyVersion||null,_fallback:true};
+   throw e;
+  }
+  if(fallback&&fallback.source==="kv-overflow"&&(!stored.exists||Date.parse(fallback.updatedAt||0)>Date.parse(stored.updatedAt||0)))
+   return {headers:fallback.headers||[],rows:fallback.rows||[],_dirtyVersion:fallback.dirtyVersion||null,_fallback:true};
+  if(stored.exists)return {headers:stored.headers,rows:stored.rows,_dirtyVersion:stored.dirtyVersion||null};
+  if(env.SETTINGS){
+   let legacy=null,legacyDirty=null;
+   try{legacy=await env.SETTINGS.get(keyFor(n),"json");if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows))legacyDirty=await env.SETTINGS.get(dirtyKeyFor(n));}catch{/* KV read quota may be exhausted; the MEGA snapshot can repopulate this table. */}
+   if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows)){
+    try{await putDoTable(env,n,legacy,legacyDirty||null);const names=await getNames(env);await updateDoRegistry(env,names,{[n]:legacy.rows.length});}catch{/* Keep serving the legacy copy and its dirty marker through the KV fallback path. */}
+    return {...legacy,_dirtyVersion:legacyDirty||null};
+   }
+  }
+  return {headers:[],rows:[]};
+ }
  const raw=await env.SETTINGS.get(keyFor(n),"json");
  if(raw&&Array.isArray(raw.headers)&&Array.isArray(raw.rows))return raw;
-
  return {headers:[],rows:[]};
 }
 function toRows(table){return (table.rows||[]).map((data,i)=>({row_num:i+2,data:Array.isArray(data)?data:[]}));}
 async function saveTable(env,n,table){
- if(!env.SETTINGS)throw Error("Cloudflare KV binding SETTINGS is missing");
+ if(!env.SETTINGS&&!env.TABLES)throw Error("No storage binding is configured");
  const value={headers:Array.isArray(table.headers)?table.headers:[],rows:Array.isArray(table.rows)?table.rows:[]};
+ if(env.TABLES){
+  const version=crypto.randomUUID();
+  let names=[],isNew=true;
+  try{
+   const previous=await getDoTable(env,n);
+   if(previous.exists&&JSON.stringify({headers:previous.headers,rows:previous.rows})===JSON.stringify(value))return {unchanged:true,storage:"durable-objects-sqlite"};
+   names=await getNames(env);isNew=!names.some(x=>String(x).toLowerCase()===String(n).toLowerCase());
+   if(isNew)names.push(n);
+   await updateDoRegistry(env,names,{[n]:value.rows.length});
+   const saved=await putDoTable(env,n,value,version);
+   if(env.SETTINGS)try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
+   return {...saved,unchanged:false,dirtyVersion:version,storage:"durable-objects-sqlite"};
+  }catch(doError){
+   if(!env.SETTINGS)throw doError;
+   if(isNew){
+    const meta=await env.SETTINGS.get(META_KEY,"json").catch(()=>({tables:[]}));
+    const names=[...new Set([...(Array.isArray(meta?.tables)?meta.tables:[]),n])];
+    await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON overflow registry"}));
+   }
+   const fallback={headers:value.headers,rows:value.rows,dirtyVersion:version,updatedAt:new Date().toISOString(),source:"kv-overflow"};
+   const fallbackBytes=new TextEncoder().encode(JSON.stringify(fallback)).byteLength;
+   if(fallbackBytes>25*1024*1024)throw Error("Durable Object write failed and the KV overflow copy exceeds 25 MiB: "+doError.message);
+   await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(fallback));
+   return {unchanged:false,dirtyVersion:version,storage:"kv-overflow",fallback:true,reason:doError.message};
+  }
+ }
  const serialized=JSON.stringify(value),bytes=new TextEncoder().encode(serialized).byteLength;
  if(bytes>25*1024*1024)throw Error("Table "+n+" exceeds Cloudflare KV's 25 MiB value limit");
+ // Avoid spending two KV writes when a caller saves an unchanged table (common in profile sync).
+ // The read is intentional: on Free, writes are the tighter daily quota.
+ const previous=await env.SETTINGS.get(keyFor(n));
+ if(previous===serialized)return {unchanged:true};
  const names=await getNames(env),isNew=!names.some(x=>x.toLowerCase()===String(n).toLowerCase());
- await markDirty(env,n);
- await env.SETTINGS.put(keyFor(n),serialized);
+ // Register new table names first. If a later write is rejected, the dashboard sees an
+ // empty table rather than silently hiding a value that was successfully written.
  if(isNew){names.push(n);await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));}
+ // Mark dirty before publishing the table so a concurrent MEGA->KV snapshot cannot overwrite it.
+ await markDirty(env,n);
+ try{
+  await env.SETTINGS.put(keyFor(n),serialized);
+ }catch(writeError){
+  // Do not leave a stale dirty marker behind when the table value itself was rejected.
+  try{await env.SETTINGS.delete(dirtyKeyFor(n));}catch{}
+  throw writeError;
+ }
+ return {unchanged:false};
 }
 async function ensureTable(env,n){const t=await getTable(env,n);if(!t.headers.length&&!t.rows.length)await saveTable(env,n,{headers:[],rows:[]});}
-async function allTables(env){
- const names=await getNames(env),out={};
+async function allTables(env,namesOverride){
+ const names=namesOverride||await getNames(env),out={};
  for(const n of names){const t=await getTable(env,n);out[n]={headers:t.headers,rows:t.rows};}
  return out;
 }
 async function dispatchMegaSync(env){
- if(!env.GITHUB_TOKEN)return {queued:false,reason:"GITHUB_TOKEN is not configured; the change is saved in KV but not yet copied to MEGA."};
+ if(!env.GITHUB_TOKEN)return {queued:false,reason:"GITHUB_TOKEN is not configured; the change is saved in the primary database but not yet copied to MEGA."};
  const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/dashboard-settings.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{sync_snapshot:"true"}})});
- if(!r.ok)return {queued:false,reason:"KV saved, but MEGA sync dispatch failed ("+r.status+"): "+(await r.text()).slice(0,250)};
+ if(!r.ok)return {queued:false,reason:"Database saved, but MEGA sync dispatch failed ("+r.status+"): "+(await r.text()).slice(0,250)};
  return {queued:true};
 }
 async function writeRange(env,range,values,append=false){
@@ -62,8 +242,8 @@ async function writeRange(env,range,values,append=false){
   else {let row=rows.find(x=>x.row_num===rn);if(!row){row={row_num:rn,data:[]};rows.push(row);rows.sort((a,b)=>a.row_num-b.row_num);}for(let ci=0;ci<input.length;ci++)row.data[p.c1-1+ci]=input[ci];}
  }
  const max=rows.reduce((m,x)=>Math.max(m,x.row_num),1),packed=[];for(let rn=2;rn<=max;rn++){const hit=rows.find(x=>x.row_num===rn);packed.push(hit?hit.data:[]);}
- await saveTable(env,p.table,{headers:t.headers,rows:packed});
- return {updatedRows:(values||[]).length};
+ const saved=await saveTable(env,p.table,{headers:t.headers,rows:packed});
+ return {updatedRows:(values||[]).length,storage:saved?.storage||(env.TABLES?"durable-objects-sqlite":"cloudflare-kv"),fallback:!!saved?.fallback};
 }
 async function readRange(env,range){
  const p=parseRange(range),t=await getTable(env,p.table),out=[];
@@ -75,7 +255,10 @@ async function readRange(env,range){
 export default {async fetch(req,env){
  if(req.method==="OPTIONS")return new Response(null,{headers:CORS});
  const u=new URL(req.url),p=u.pathname;
- if(p==="/api/health"){const meta=await env.SETTINGS.get(META_KEY,"json");return json({ok:true,service:"bluesky-poster-api",database:"cloudflare-kv",snapshotReady:Array.isArray(meta?.tables),tables:meta?.tables?.length||0,source:"MEGA JSON"});}
+ if(p==="/api/health"){
+  if(env.TABLES){const names=await getNames(env);return json({ok:true,service:"bluesky-poster-api",database:"durable-objects-sqlite",snapshotReady:names.length>0,tables:names.length,source:"MEGA JSON",legacyKvAvailable:!!env.SETTINGS});}
+  const meta=await env.SETTINGS.get(META_KEY,"json");return json({ok:true,service:"bluesky-poster-api",database:"cloudflare-kv",snapshotReady:Array.isArray(meta?.tables),tables:meta?.tables?.length||0,source:"MEGA JSON"});
+ }
  if(p==="/"||p==="/dashboard"){
    if(!env.ASSETS)return new Response("Dashboard assets not configured",{status:503});
    const asset=await env.ASSETS.fetch(new Request(new URL("/index.html",req.url)));
@@ -85,20 +268,24 @@ export default {async fetch(req,env){
  if(!p.startsWith("/api/"))return err("Not found",404);
  if(!authorized(req,env))return err("Unauthorized",401);
  try{
-  if(!env.SETTINGS)return err("Cloudflare KV binding SETTINGS is not configured",503);
+  if(!env.SETTINGS&&!env.TABLES)return err("No database storage binding is configured",503);
   if(p==="/api/sheets/values:batchGet"&&req.method==="POST"){const b=await req.json(),a=[];for(const r of b.ranges||[])a.push({range:r,values:await readRange(env,r)});return json({valueRanges:a});}
   if(p==="/api/sheets/values:get"&&req.method==="GET"){const r=u.searchParams.get("range");return json({range:r,values:await readRange(env,r)});}
   if(p==="/api/sheets/values:update"&&req.method==="POST"){const b=await req.json(),v=await writeRange(env,b.range,b.values);const sync=await dispatchMegaSync(env);return json({...v,megaSync:sync});}
-  if(p==="/api/sheets/values:batchUpdate"&&req.method==="POST"){const b=await req.json();let n=0;for(const x of b.data||[])n+=(await writeRange(env,x.range,x.values)).updatedRows;const sync=await dispatchMegaSync(env);return json({totalUpdatedRows:n,megaSync:sync});}
+  if(p==="/api/sheets/values:batchUpdate"&&req.method==="POST"){const b=await req.json();let n=0,fallback=false;for(const x of b.data||[]){const saved=await writeRange(env,x.range,x.values);n+=saved.updatedRows;fallback=fallback||!!saved.fallback;}const sync=await dispatchMegaSync(env);return json({totalUpdatedRows:n,fallback,storage:fallback?"kv-overflow":env.TABLES?"durable-objects-sqlite":"cloudflare-kv",megaSync:sync});}
   if(p==="/api/sheets/values:append"&&req.method==="POST"){const b=await req.json(),v=await writeRange(env,b.range,b.values,true);const sync=await dispatchMegaSync(env);return json({...v,megaSync:sync});}
   if(p==="/api/sheets/spreadsheets:get"&&req.method==="GET"){const names=await getNames(env);return json({sheets:names.map((title,i)=>({properties:{sheetId:i+1,title,gridProperties:{rowCount:100000,columnCount:100}}}))});}
   if(p==="/api/sheets/spreadsheets:batchUpdate"&&req.method==="POST"){const b=await req.json();for(const x of b.requests||[])if(x.addSheet?.properties?.title)await ensureTable(env,x.addSheet.properties.title);return json({replies:[]});}
   if(p==="/api/admin/workflows"&&req.method==="GET"){const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/runs?per_page=20",{headers:{"Accept":"application/vnd.github+json","User-Agent":"bluesky-poster-dashboard"}});if(!r.ok)return err("GitHub Actions API returned "+r.status,502);const x=await r.json();return json({workflow_runs:(x.workflow_runs||[]).map(w=>({id:w.id,name:w.name,path:w.path,head_branch:w.head_branch,created_at:w.created_at,status:w.status,conclusion:w.conclusion,html_url:w.html_url}))});}
   if(p==="/api/admin/summary"&&req.method==="GET"){
-   const names=await getNames(env),tables=await allTables(env),rows=Object.values(tables).reduce((s,t)=>s+t.rows.length,0);
+   // Read the registry once and reuse it for all table loads in the overview.
+   const names=await getNames(env),all=await allTables(env,names);
+   const rows=Object.values(all).reduce((sum,t)=>sum+t.rows.length,0);
+   const wanted=names.filter(n=>["credentials","postplan"].includes(String(n).toLowerCase()));
+   const tables=Object.fromEntries(wanted.filter(n=>all[n]).map(n=>[n,all[n]]));
    const find=(n)=>Object.keys(tables).find(x=>x.toLowerCase()===n.toLowerCase());
    const count=(n,h)=>{const k=find(n);if(!k)return 0;const t=tables[k],i=t.headers.findIndex(x=>String(x).trim().toLowerCase()===h.toLowerCase());return t.rows.filter(x=>i>=0&&x[i]).length;};
-   return json({tables:names.length,tableNames:names,rows,accounts:count("Credentials","BSKY_HANDLE"),posts:count("PostPlan","File Name"),storage:"Cloudflare KV"});
+   return json({tables:names.length,tableNames:names,rows,accounts:count("Credentials","BSKY_HANDLE"),posts:count("PostPlan","File Name"),storage:env.TABLES?"Cloudflare Durable Objects SQLite":"Cloudflare KV"});
   }
   if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");let t=await getTable(env,n);if(String(n).trim().toLowerCase()==="hashtag"&&!t.headers.length){t={headers:["hashtags","count","likes","seed","status"],rows:t.rows||[]};await saveTable(env,"HashTag",t);}if(String(n).trim().toLowerCase()==="profiledata"){if(!t.headers.length)t={headers:[],rows:t.rows||[]};const required=["BSKY_HANDLE","IMAGE_FILENAME","BIO","FULLNAME","LINK_URL","CAPTION","ASSIGNED_TO","PIN_PREVIEW_STATUS","PIN_PREVIEW_POST_URI"];let changed=false;for(const h of required)if(!t.headers.some(x=>String(x).trim().toLowerCase()===h.toLowerCase())){t.headers.push(h);changed=true;}if(changed)await saveTable(env,"Profiledata",t);}return json({headers:t.headers,rows:toRows(t)});}
   if(p==="/api/admin/setting"&&req.method==="POST"){
@@ -304,16 +491,68 @@ export default {async fetch(req,env){
    return json({ok:true,deletedProfiles:deleted,megaSync:sync});
   }
   if(p==="/api/admin/replace-table"&&req.method==="POST"){const b=await req.json();if(!b.table||!Array.isArray(b.rows))return err("Invalid replacement table");const t=await getTable(env,b.table);await saveTable(env,b.table,{headers:t.headers,rows:b.rows});const sync=await dispatchMegaSync(env);return json({rows:b.rows.length,megaSync:sync});}
-  if(p==="/api/admin/export"&&req.method==="GET"){const tables=await allTables(env),tableVersions=await getDirty(env);return json({schemaVersion:1,tables,tableVersions,exportedAt:new Date().toISOString(),storage:"cloudflare-kv"});}
-  if(p==="/api/admin/mark-synced"&&req.method==="POST"){const b=await req.json(),versions=b?.tableVersions||{},dirty=await getDirty(env);let cleared=0;for(const [n,v] of Object.entries(versions)){if(dirty[n]===v){await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}}const remaining=await getDirty(env);return json({ok:true,cleared,remaining:Object.keys(remaining).length});}
+  if(p==="/api/admin/export"&&req.method==="GET"){const tables=await allTables(env),tableVersions=await getDirty(env);return json({schemaVersion:1,tables,tableVersions,exportedAt:new Date().toISOString(),storage:env.TABLES?"durable-objects-sqlite":"cloudflare-kv"});}
+  if(p==="/api/admin/mark-synced"&&req.method==="POST"){
+   const b=await req.json(),versions=b?.tableVersions||{},dirty=await getDirty(env);let cleared=0;
+   for(const [n,v] of Object.entries(versions))if(dirty[n]===v){
+    if(env.TABLES){
+     let fallback=null;if(env.SETTINGS)try{fallback=await env.SETTINGS.get(fallbackKeyFor(n),"json");}catch{}
+     const fallbackMatches=fallback?.dirtyVersion===v;
+     if(fallbackMatches&&env.SETTINGS){
+      let promoted=false;
+      try{await putDoTable(env,n,fallback,null);promoted=true;}catch{}
+      if(promoted){try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}}
+      else {const clean={...fallback,dirtyVersion:null,updatedAt:new Date().toISOString()};try{await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(clean));}catch{}}
+      cleared++;
+     }else{
+      let result={cleared:false};try{result=await doTableRequest(env,n,"/mark-synced","POST",{version:v});}catch{}
+      if(result.cleared)cleared++;
+     }
+    }else {await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}
+   }
+   const remaining=await getDirty(env);return json({ok:true,cleared,remaining:Object.keys(remaining).length});
+  }
   if((p==="/api/admin/sync"||p==="/api/admin/import")&&req.method==="POST"){
    const b=await req.json();if(!b?.tables||typeof b.tables!=="object")return err("Invalid database export");
-   const entries=Object.entries(b.tables);for(const [n,t] of entries){if(!Array.isArray(t.headers)||!Array.isArray(t.rows))return err("Invalid table "+n);const bytes=new TextEncoder().encode(JSON.stringify(t)).byteLength;if(bytes>25*1024*1024)return err("Table "+n+" exceeds the 25 MiB KV value limit",413);}
+   const entries=Object.entries(b.tables);for(const [n,t] of entries){if(!Array.isArray(t.headers)||!Array.isArray(t.rows))return err("Invalid table "+n);const bytes=new TextEncoder().encode(JSON.stringify(t)).byteLength;if(bytes>100*1024*1024)return err("Table "+n+" exceeds the 100 MiB Durable Object request limit",413);}
    const dirty=await getDirty(env),skipped=[];const writable=entries.filter(([n])=>{if(dirty[n]){skipped.push(n);return false;}return true;});
+   const previous=await getNames(env),names=[...new Set([...entries.map(([n])=>n),...previous.filter(n=>dirty[n])])];
+   if(env.TABLES){
+    const counts=Object.fromEntries(writable.map(([n,t])=>[n,t.rows.length]));
+    const newNames=entries.map(([n])=>n).filter(n=>!previous.some(x=>String(x).toLowerCase()===String(n).toLowerCase()));
+    try{await updateDoRegistry(env,names,counts);}
+    catch(registryError){
+     if(newNames.length){
+      if(!env.SETTINGS)throw registryError;
+      const meta=await env.SETTINGS.get(META_KEY,"json").catch(()=>({tables:[]}));
+      const merged=[...new Set([...(Array.isArray(meta?.tables)?meta.tables:[]),...newNames])];
+      await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:merged,updatedAt:new Date().toISOString(),source:"MEGA JSON overflow registry"}));
+     }
+    }
+    const fallbackTables=[];
+    for(const [n,t] of writable){
+     try{
+      await putDoTable(env,n,t,null);
+      if(env.SETTINGS)try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
+     }catch(doError){
+      if(!env.SETTINGS)throw doError;
+      const fallback={headers:t.headers,rows:t.rows,dirtyVersion:null,updatedAt:new Date().toISOString(),source:"kv-overflow"};
+      const fallbackBytes=new TextEncoder().encode(JSON.stringify(fallback)).byteLength;
+      if(fallbackBytes>25*1024*1024)throw Error("Durable Object sync failed and KV overflow copy exceeds 25 MiB for "+n+": "+doError.message);
+      await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(fallback));
+      fallbackTables.push(n);
+     }
+    }
+    return json({ok:true,mode:"sqlite-snapshot",tables:names.length,rows:entries.reduce((s,[,t])=>s+t.rows.length,0),skippedDirtyTables:skipped,fallbackTables,storage:fallbackTables.length?"durable-objects-sqlite+kv-overflow":"durable-objects-sqlite"});
+   }
    await Promise.all(writable.map(([n,t])=>env.SETTINGS.put(keyFor(n),JSON.stringify({headers:t.headers,rows:t.rows}))));
-   const previous=await getNames(env),names=[...new Set([...entries.map(([n])=>n),...previous.filter(n=>dirty[n])])];await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));
+   await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));
    return json({ok:true,mode:"kv-snapshot",tables:names.length,rows:entries.reduce((s,[,t])=>s+t.rows.length,0),skippedDirtyTables:skipped,storage:"cloudflare-kv"});
   }
   return err("Not found",404);
- }catch(e){return err(e?.message||"Internal error",500);}
+ }catch(e){
+  const message=String(e?.message||"Internal error");
+  const quota=/quota|limit exceeded|daily limit|too many requests|SQLITE_FULL|maximum.*(?:limit|quota)|exceeded.*(?:limit|quota)|\b429\b/i.test(message);
+  return err(quota?"Cloudflare primary storage has rejected this operation because a Free-plan usage or storage limit was reached. The change was not confirmed as saved; the canonical MEGA database was not modified by this request. Try again after the UTC daily reset or free storage space.":message,quota?429:500);
+ }
 }};

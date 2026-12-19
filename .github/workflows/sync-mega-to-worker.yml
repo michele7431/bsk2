@@ -1,0 +1,79 @@
+name: Restore MEGA database to dashboard storage
+
+on:
+  workflow_dispatch:
+    inputs:
+      state_remote_name:
+        description: "MEGA remote that contains database.json"
+        required: true
+        default: mega1
+        type: string
+      mega_folder:
+        description: "MEGA folder containing database.json"
+        required: true
+        default: BlueskyPoster
+        type: string
+
+permissions:
+  contents: read
+
+# Keep the restore serialized with posting merges and dashboard-to-MEGA saves.
+concurrency:
+  group: bluesky-poster-mega-json
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STATE_REMOTE: ${{ inputs.state_remote_name }}
+      MEGA_FOLDER: ${{ inputs.mega_folder }}
+      POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+      RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
+      MEGA_DB_PATH: database.json
+      CONFIRM_STORAGE_SYNC: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install rclone and API client
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          python -m pip install --quiet requests
+      - name: Configure MEGA access
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF secret"; exit 1; }
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG_PATH"
+          chmod 600 "$RCLONE_CONFIG_PATH"
+          rclone --config "$RCLONE_CONFIG_PATH" lsf "$STATE_REMOTE:$MEGA_FOLDER" >/dev/null
+      - name: Download and validate canonical MEGA database
+        run: |
+          set -euo pipefail
+          rclone --config "$RCLONE_CONFIG_PATH" copyto "$STATE_REMOTE:$MEGA_FOLDER/database.json" database.json
+          python - <<'PY'
+          import json
+          d=json.load(open("database.json",encoding="utf-8"))
+          tables=d.get("tables")
+          if not isinstance(tables,dict) or not tables:
+              raise SystemExit("MEGA database has no tables; refusing restore.")
+          credentials=next((v for k,v in tables.items() if k.casefold()=="credentials"),None)
+          if not credentials or not credentials.get("headers") or not credentials.get("rows"):
+              raise SystemExit("MEGA Credentials table is empty; refusing restore.")
+          for name,t in tables.items():
+              if not isinstance(t,dict) or not isinstance(t.get("headers"),list) or not isinstance(t.get("rows"),list):
+                  raise SystemExit("Invalid table structure: "+name)
+          print("Validated canonical MEGA database:",len(tables),"tables")
+          PY
+      - name: Restore and verify dashboard storage
+        env:
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$POSTER_API_KEY" || { echo "::error::Missing POSTER_API_KEY secret"; exit 1; }
+          python migrate_mega_to_d1.py

@@ -13,3 +13,11 @@ binding = "ASSETS"
 [[kv_namespaces]]
 binding = "SETTINGS"
 id = "da974d7ae8634b958ab31322ae9c578b"
+
+[[durable_objects.bindings]]
+name = "TABLES"
+class_name = "TableStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TableStore"]

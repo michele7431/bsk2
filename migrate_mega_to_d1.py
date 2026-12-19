@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synchronize the canonical MEGA JSON database into Cloudflare KV."""
+"""Synchronize the canonical MEGA JSON database into the Worker primary store."""
 import json
 import os
 from pathlib import Path
@@ -19,8 +19,8 @@ for name, table in data["tables"].items():
 print("Validated source database:")
 for name, table in data["tables"].items():
     print(f" {name}: {len(table['rows'])} rows")
-if os.getenv("CONFIRM_KV_SYNC", os.getenv("CONFIRM_D1_IMPORT", "")).lower() != "true":
-    raise SystemExit("Set CONFIRM_KV_SYNC=true to authorize sync.")
+if os.getenv("CONFIRM_STORAGE_SYNC", os.getenv("CONFIRM_KV_SYNC", os.getenv("CONFIRM_D1_IMPORT", ""))).lower() != "true":
+    raise SystemExit("Set CONFIRM_STORAGE_SYNC=true to authorize sync.")
 
 response = requests.post(
     base + "/api/admin/sync",
@@ -29,7 +29,7 @@ response = requests.post(
     timeout=600,
 )
 if not response.ok:
-    raise SystemExit(f"Cloudflare KV sync failed {response.status_code}: {response.text[:1200]}")
+    raise SystemExit(f"Worker database sync failed {response.status_code}: {response.text[:1200]}")
 print("Incremental sync result:", response.json())
 
 verify = requests.get(base + "/api/admin/export", headers={"X-API-Key": key}, timeout=600)
@@ -39,4 +39,4 @@ actual = verify.json().get("tables", {})
 for name, table in data["tables"].items():
     if name not in actual or actual[name]["headers"] != table["headers"] or actual[name]["rows"] != table["rows"]:
         raise SystemExit(f"Verification mismatch in {name}; keep MEGA source unchanged.")
-print("SUCCESS: Cloudflare KV tables match MEGA source exactly.")
+print("SUCCESS: Worker database tables match the MEGA source exactly.")
