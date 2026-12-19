@@ -248,11 +248,11 @@ export default {async fetch(req,env){
     if(a.link)row[pidx.link]=a.link;
     const accountLink=a.link&&!/^https?:\/\//i.test(a.link)?"https://"+a.link:a.link;
     const replaceText=value=>{let s=String(value??""),before=s;
-     // Replace URLs/domains BEFORE inserting the Bluesky handle, so its .bsky.social suffix is preserved.
-     if(accountLink)s=s.replace(/(?:https?:\/\/|www\.)[^\s<>"']+|(?:\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/gi,accountLink);
+     // Replace mentions first; the domain matcher below ignores the inserted @handle.
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
-      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle)
-      .replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,accountLink);
+      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle);
+     if(accountLink)s=s.replace(/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/gi,accountLink);
+     s=s.replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,accountLink);
      if(s!==before)replaced++;return s;};
     row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.fullname]=replaceText(row[pidx.fullname]);row[pidx.caption]=replaceText(row[pidx.caption]);
     if(!String(row[pidx.caption]??"").trim())row[pidx.caption]=row[pidx.bio]??"";
