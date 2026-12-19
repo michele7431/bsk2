@@ -227,16 +227,23 @@ export default {async fetch(req,env){
    let matched=0,templatesAssigned=0,created=0,replaced=0;
    for(const [h,a] of accounts){
     let row=profileFor.get(h);
+    const hasData=r=>[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim());
+    if(row&&!hasData(row)){
+     const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&hasData(r));
+     if(template){
+      for(const col of [pidx.image,pidx.bio,pidx.fullname,pidx.caption])if(String(template[col]??"").trim())row[col]=template[col];
+      template[pidx.assigned]=a.handle;template[pidx.status]="assigned";templatesAssigned++;
+     }
+    }
     if(!row){
-     const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim()));
+     const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&hasData(r));
      if(template){row=template;templatesAssigned++;}
      else{row=Array(pt.headers.length).fill("");pt.rows.push(row);created++;}
-     row[pidx.handle]=a.handle;row[pidx.assigned]=a.handle;row[pidx.status]=templatesAssigned&&row[pidx.image]||row[pidx.bio]||row[pidx.fullname]||row[pidx.caption]?"assigned":"pending";
-     profileFor.set(h,row);
+     row[pidx.handle]=a.handle;profileFor.set(h,row);
     }
     matched++;
     if(!String(row[pidx.assigned]??"").trim())row[pidx.assigned]=a.handle;
-    const hasProfileData=[row[pidx.image],row[pidx.bio],row[pidx.fullname],row[pidx.caption]].some(v=>String(v??"").trim());
+    const hasProfileData=hasData(row);
     if(!String(row[pidx.status]??"").trim())row[pidx.status]=hasProfileData?"assigned":"pending";
     if(a.link)row[pidx.link]=a.link;
     const replaceText=value=>{let s=String(value??""),before=s;s=s.replace(/@(?:username|bsky_username|bsky_handle|handle)\b/gi,"@"+a.handle).replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle).replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,a.link);if(s!==before)replaced++;return s;};
