@@ -186,8 +186,8 @@ async function saveTable(env,n,table){
  return {unchanged:false};
 }
 async function ensureTable(env,n){const t=await getTable(env,n);if(!t.headers.length&&!t.rows.length)await saveTable(env,n,{headers:[],rows:[]});}
-async function allTables(env){
- const names=await getNames(env),out={};
+async function allTables(env,namesOverride){
+ const names=namesOverride||await getNames(env),out={};
  for(const n of names){const t=await getTable(env,n);out[n]={headers:t.headers,rows:t.rows};}
  return out;
 }
@@ -242,14 +242,11 @@ export default {async fetch(req,env){
   if(p==="/api/sheets/spreadsheets:batchUpdate"&&req.method==="POST"){const b=await req.json();for(const x of b.requests||[])if(x.addSheet?.properties?.title)await ensureTable(env,x.addSheet.properties.title);return json({replies:[]});}
   if(p==="/api/admin/workflows"&&req.method==="GET"){const r=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/runs?per_page=20",{headers:{"Accept":"application/vnd.github+json","User-Agent":"bluesky-poster-dashboard"}});if(!r.ok)return err("GitHub Actions API returned "+r.status,502);const x=await r.json();return json({workflow_runs:(x.workflow_runs||[]).map(w=>({id:w.id,name:w.name,path:w.path,head_branch:w.head_branch,created_at:w.created_at,status:w.status,conclusion:w.conclusion,html_url:w.html_url}))});}
   if(p==="/api/admin/summary"&&req.method==="GET"){
-   // The overview needs only the metadata plus two small operational tables.
-   // Loading every table here multiplied dashboard refresh reads unnecessarily.
-   const names=await getNames(env),wanted=names.filter(n=>["credentials","postplan"].includes(String(n).toLowerCase()));
-   const loaded=await Promise.all(wanted.map(async n=>[n,await getTable(env,n)]));
-   const tables=Object.fromEntries(loaded);
-   let rows=Object.values(tables).reduce((s,t)=>s+t.rows.length,0);
-   if(env.TABLES){const registry=await getDoTable(env,"__registry");if(registry.exists)rows=(registry.rows||[]).reduce((sum,r)=>sum+Math.max(0,Number(r[1])||0),0);}
-   else {const all=await allTables(env);rows=Object.values(all).reduce((sum,t)=>sum+t.rows.length,0);}
+   // Read the registry once and reuse it for all table loads in the overview.
+   const names=await getNames(env),all=await allTables(env,names);
+   const rows=Object.values(all).reduce((sum,t)=>sum+t.rows.length,0);
+   const wanted=names.filter(n=>["credentials","postplan"].includes(String(n).toLowerCase()));
+   const tables=Object.fromEntries(wanted.filter(n=>all[n]).map(n=>[n,all[n]]));
    const find=(n)=>Object.keys(tables).find(x=>x.toLowerCase()===n.toLowerCase());
    const count=(n,h)=>{const k=find(n);if(!k)return 0;const t=tables[k],i=t.headers.findIndex(x=>String(x).trim().toLowerCase()===h.toLowerCase());return t.rows.filter(x=>i>=0&&x[i]).length;};
    return json({tables:names.length,tableNames:names,rows,accounts:count("Credentials","BSKY_HANDLE"),posts:count("PostPlan","File Name"),storage:env.TABLES?"Cloudflare Durable Objects SQLite":"Cloudflare KV"});
