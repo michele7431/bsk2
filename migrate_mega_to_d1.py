@@ -30,7 +30,10 @@ response = requests.post(
 )
 if not response.ok:
     raise SystemExit(f"Worker database sync failed {response.status_code}: {response.text[:1200]}")
-print("Incremental sync result:", response.json())
+sync_result = response.json()
+print("Worker storage sync:", sync_result)
+if sync_result.get("fallbackTables"):
+    print("NOTICE: These tables are safely served from KV overflow and will be promoted on a later recovery run:", ", ".join(sync_result["fallbackTables"]))
 
 verify = requests.get(base + "/api/admin/export", headers={"X-API-Key": key}, timeout=600)
 if not verify.ok:
