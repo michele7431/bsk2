@@ -225,7 +225,7 @@ export default {async fetch(req,env){
    const accounts=new Map();for(const r of ct.rows){const h=norm(r[cidx.handle]);if(h)accounts.set(h,{handle:String(r[cidx.handle]??"").trim().replace(/^@/,""),link:cidx.link>=0?String(r[cidx.link]??"").trim():""});}
    const profileFor=new Map();for(const r of pt.rows){const h=norm(r[pidx.handle]);if(h&&!profileFor.has(h))profileFor.set(h,r);}
    let matched=0,templatesAssigned=0,created=0,replaced=0;
-   for(const [h,a] of accounts){
+   for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
     let row=profileFor.get(h);
     const hasData=r=>[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim());
     if(row&&!hasData(row)){
