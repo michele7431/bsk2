@@ -16,7 +16,7 @@ if (health.database !== "durable-objects-sqlite") throw new Error("Worker is not
 const initial = {
   schemaVersion: 1,
   tables: {
-    Credentials: { headers: ["BSKY_HANDLE", "BSKY_APP_PW"], rows: [["alice.bsky.social", "test-app-password"]] },
+    Credentials: { headers: ["BSKY_HANDLE", "BSKY_APP_PW"], rows: [["alice.bsky.social", "TEST_ONLY_NOT_A_REAL_PASSWORD"]] },
     PostPlan: { headers: ["File Name", "Status"], rows: [["one.jpg", "Pending"], ["two.jpg", "Posted"]] },
     LinkPlan: { headers: ["URL", "Status"], rows: [["https://example.test/a", "Pending"]] },
     Profiledata: { headers: ["BSKY_HANDLE", "fullname", "bio"], rows: [["alice.bsky.social", "Alice", "Hello"]] },
