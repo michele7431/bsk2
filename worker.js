@@ -235,6 +235,9 @@ export default {async fetch(req,env){
      profileFor.set(h,row);
     }
     matched++;
+    if(!String(row[pidx.assigned]??"").trim())row[pidx.assigned]=a.handle;
+    const hasProfileData=[row[pidx.image],row[pidx.bio],row[pidx.fullname],row[pidx.caption]].some(v=>String(v??"").trim());
+    if(!String(row[pidx.status]??"").trim())row[pidx.status]=hasProfileData?"assigned":"pending";
     if(a.link)row[pidx.link]=a.link;
     const replaceText=value=>{let s=String(value??""),before=s;s=s.replace(/@(?:username|bsky_username|bsky_handle|handle)\b/gi,"@"+a.handle).replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle).replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,a.link);if(s!==before)replaced++;return s;};
     row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.fullname]=replaceText(row[pidx.fullname]);row[pidx.caption]=replaceText(row[pidx.caption]);
