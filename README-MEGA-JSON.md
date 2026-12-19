@@ -24,7 +24,16 @@ Your uploaded database format is supported: `schemaVersion` plus `tables`, with 
 
 ## Dashboard storage
 
-The dashboard API uses the existing Cloudflare KV namespace as a snapshot/cache layer for the MEGA JSON database. The Worker does not write to D1. Posting runs merge their isolated results into MEGA and then publish the merged tables to KV. Dashboard edits save to KV immediately and are serialized back to MEGA through the dashboard-save workflow; the workflow keeps a pre-change MEGA backup. The former D1 database is left intact but is no longer bound to the Worker.
+The dashboard API uses **SQLite-backed Cloudflare Durable Objects** as its primary live store, with one Durable Object per table and a small registry object. This is not D1. Each table update stores its snapshot and dirty version in one SQLite transaction, avoiding KV's 1,000-write-per-day Free allowance as the primary dashboard write bottleneck.
+
+MEGA `database.json` remains the canonical backup and posting source of truth:
+
+1. Posting runs restore MEGA, process isolated account batches, merge results, and upload the merged database back to MEGA.
+2. The posting workflow then calls the Worker sync API to publish the merged MEGA tables into Durable Objects. Tables with unacknowledged dashboard edits are protected from being overwritten.
+3. Dashboard edits are written to the table's Durable Object, marked dirty atomically, and sent to the dashboard-save workflow. That workflow backs up the existing MEGA database before applying the snapshot and acknowledges the saved table versions.
+4. On first access after deployment, a missing Durable Object table can be bootstrapped from the existing KV snapshot. The existing `SETTINGS` binding is retained for this one-way compatibility migration; Durable Objects are the primary store once populated.
+
+Cloudflare's published Workers Free Durable Objects allowance includes 100,000 requests/day, 100,000 SQL rows written/day, and 5 GB total SQLite storage. These are finite daily/account limits, not unlimited capacity. The Worker also remains subject to its own Free request limit. SQLite-backed Durable Objects provide transactional, strongly consistent storage and support point-in-time recovery. The former D1 database remains unbound; this design does not require D1 or a paid Workers plan.
 
 ## GitHub repository secrets
 
