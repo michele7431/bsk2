@@ -1,4 +1,4 @@
-name: Deploy Bluesky Poster API (Cloudflare KV)
+name: Deploy Bluesky Poster API (Durable Objects + KV overflow)
 on:
   push:
     branches: [main]
@@ -60,7 +60,7 @@ jobs:
           test -n "$POSTER_API_KEY"
           printf '%s' "$POSTER_API_KEY" | wrangler secret put POSTER_API_KEY
 
-      - name: Sync canonical MEGA database into Cloudflare KV
+      - name: Sync canonical MEGA database into dashboard storage
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
           POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
@@ -79,7 +79,7 @@ jobs:
           import json
           d=json.load(open("database.json",encoding="utf-8"))
           if not isinstance(d,dict) or not isinstance(d.get("tables"),dict):
-              raise SystemExit("MEGA database is invalid; refusing KV sync.")
+              raise SystemExit("MEGA database is invalid; refusing storage sync.")
           c=next((v for k,v in d["tables"].items() if k.casefold()=="credentials"),None)
           if not c or not c.get("headers") or not c.get("rows"):
               raise SystemExit("MEGA Credentials are missing; refusing KV sync.")
@@ -94,7 +94,7 @@ jobs:
           r=requests.post(base+"/api/admin/sync",json=data,headers=headers,timeout=600)
           r.raise_for_status()
           sync=r.json()
-          print("KV sync:",sync)
+          print("Worker storage sync:",sync)
           skipped=set(sync.get("skippedDirtyTables",[]))
           v=requests.get(base+"/api/admin/export",headers=headers,timeout=600)
           v.raise_for_status()
@@ -104,7 +104,7 @@ jobs:
                   print("Preserved newer dashboard edits; skipped canonical overwrite:",name)
                   continue
               if name not in actual or actual[name]["headers"]!=table["headers"] or actual[name]["rows"]!=table["rows"]:
-                  raise SystemExit("KV verification mismatch in "+name)
+                  raise SystemExit("Worker storage verification mismatch in "+name)
           summary=requests.get(base+"/api/admin/summary",headers=headers,timeout=120)
           summary.raise_for_status()
           metrics=summary.json()
@@ -116,5 +116,5 @@ jobs:
               payload=table.json()
               if not isinstance(payload.get("headers"),list) or not isinstance(payload.get("rows"),list):
                   raise SystemExit("Dashboard table endpoint failed for "+name)
-          print("SUCCESS: all MEGA tables verified in Cloudflare KV; dashboard summary and core table endpoints passed.")
+          print("SUCCESS: all MEGA tables verified in Durable Objects/KV overflow; dashboard summary and core table endpoints passed.")
           PY
