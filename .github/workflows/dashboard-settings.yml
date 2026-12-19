@@ -1,10 +1,10 @@
-name: Save dashboard KV changes to MEGA
+name: Save dashboard database changes to MEGA
 
 on:
   workflow_dispatch:
     inputs:
       sync_snapshot:
-        description: Synchronize the current KV snapshot to MEGA
+        description: Synchronize the current Worker database snapshot to MEGA
         required: false
         default: 'true'
         type: string
@@ -42,7 +42,7 @@ jobs:
           printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG_PATH"
           chmod 600 "$RCLONE_CONFIG_PATH"
           rclone --config "$RCLONE_CONFIG_PATH" lsf "$STATE_REMOTE:$MEGA_FOLDER" >/dev/null
-      - name: Export and validate latest dashboard KV snapshot
+      - name: Export and validate latest dashboard database snapshot
         env:
           POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
         run: |
@@ -58,17 +58,17 @@ jobs:
           data.pop("storage",None)
           with open("kv-table-versions.json","w",encoding="utf-8") as vf: json.dump(versions,vf)
           if not isinstance(data.get("tables"),dict) or not data["tables"]:
-              raise SystemExit("KV snapshot is empty; refusing to overwrite MEGA.")
+              raise SystemExit("Worker database snapshot is empty; refusing to overwrite MEGA.")
           creds=next((v for k,v in data["tables"].items() if k.casefold()=="credentials"),None)
           if not creds or not creds.get("headers") or not creds.get("rows"):
-              raise SystemExit("KV Credentials are missing; refusing to overwrite MEGA.")
+              raise SystemExit("Worker Credentials are missing; refusing to overwrite MEGA.")
           for name,table in data["tables"].items():
               if not isinstance(table.get("headers"),list) or not isinstance(table.get("rows"),list):
                   raise SystemExit("Invalid KV table: "+name)
           with open("database.json","w",encoding="utf-8") as f:
               json.dump(data,f,ensure_ascii=False,indent=2)
               f.write("\n")
-          print("Validated KV snapshot:",len(data["tables"]),"tables; Credentials:",len(creds["rows"]))
+          print("Validated Worker database snapshot:",len(data["tables"]),"tables; Credentials:",len(creds["rows"]))
           PY
       - name: Back up canonical MEGA database and save dashboard changes
         env:
@@ -85,6 +85,6 @@ jobs:
           versions=json.load(open("kv-table-versions.json",encoding="utf-8"))
           r=requests.post(os.environ["POSTER_API_URL"].rstrip("/")+"/api/admin/mark-synced",json={"tableVersions":versions},headers={"X-API-Key":os.environ["POSTER_API_KEY"]},timeout=120)
           r.raise_for_status()
-          print("KV dirty-table acknowledgement:",r.json())
+          print("Worker dirty-table acknowledgement:",r.json())
           PY
           echo "Dashboard changes saved to canonical MEGA database."
