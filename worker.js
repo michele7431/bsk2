@@ -475,7 +475,7 @@ export default {async fetch(req,env){
     };
     const generatedHandleName=splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
     const savedCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
-    const compactHandle=norm(a.handle).replace(/[^a-z0-9]/g,"");
+    const compactHandle=norm(rawHandle).replace(/[^a-z0-9]/g,"");
     const compactSavedName=norm(savedCredentialName).replace(/[^a-z0-9]/g,"");
     // Keep a saved human-readable name, but discard stale values that contain the handle plus another account/template name.
     const savedNameIsStale=!!compactHandle&&compactSavedName.startsWith(compactHandle)&&compactSavedName!==compactHandle;
