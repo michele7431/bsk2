@@ -3689,8 +3689,10 @@ def run_profile_setup(client, handle, cfg):
         need_avatar = need_name = need_desc = True
         need_banner = bool(cfg["profile_cover_enabled"])
         print("[profile-debug] first-time profile setup → updating avatar, name, bio, pronouns.")
+    profile_name = _personalize_profile_preview_text(entry["name"], handle, cfg.get("link_url", ""))
+    profile_bio = _personalize_profile_preview_text(entry["bio"], handle, cfg.get("link_url", ""))
     print(f"[profile-debug] Using Profiledata row {entry['row']}: "
-          f"image={entry['image']!r} name={entry['name']!r} bio={entry['bio'][:60]!r}")
+          f"image={entry['image']!r} name={profile_name!r} bio={profile_bio[:60]!r}")
 
     # A missing image must not block text profile updates. The avatar is
     # changed only when this matching Profiledata row names an image.
@@ -3735,8 +3737,8 @@ def run_profile_setup(client, handle, cfg):
             if need_banner:
                 updates["banner"] = client.upload_blob(img_bytes).blob
 
-        if need_name and entry["name"]:
-            updates["display_name"] = entry["name"][:NAME_MAX_GRAPHEMES]
+        if need_name and profile_name:
+            updates["display_name"] = profile_name[:NAME_MAX_GRAPHEMES]
 
         extras = []
         pron = cfg["profile_pronouns"].strip()
@@ -3748,7 +3750,7 @@ def run_profile_setup(client, handle, cfg):
         if cfg["profile_link_enabled"]:
             extras.append(cfg["link_url"])
         if need_desc:
-            updates["description"] = _fit_bio(entry["bio"], extras)
+            updates["description"] = _fit_bio(profile_bio, extras)
 
         if not updates:
             print("Profile setup: nothing to update.")
