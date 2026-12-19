@@ -3234,6 +3234,11 @@ def claim_profile_row(handle, cfg):
             # is blank. Bio/name/pronouns can still be updated without an avatar.
             hrows = [r for r in range(2, len(values) + 1)
                      if _normalize_handle(cell(values, r, hcol)) == me]
+            # Backward compatibility for older rows that were assigned before
+            # BSKY_HANDLE was introduced; never require an image to match them.
+            if not hrows:
+                hrows = [r for r in range(2, len(values) + 1)
+                         if _normalize_handle(cell(values, r, asg_c)) == me]
             if hrows:
                 r = hrows[0]
                 owner = _normalize_handle(cell(values, r, asg_c))
