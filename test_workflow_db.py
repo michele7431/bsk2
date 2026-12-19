@@ -18,8 +18,8 @@ def dump(path, value):
 def main():
     source = Path(__file__).with_name("bsky_poster.py").read_text(encoding="utf-8")
     generated = poster_migrate.migrate(source)
-    assert 'status_normalized.startswith("CLAIMED_")' in generated
-    assert 'status_normalized.startswith("UNCERTAIN")' in generated
+    assert 'normalized.startswith("CLAIMED_")' in generated
+    assert 'normalized.startswith("UNCERTAIN")' in generated
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
