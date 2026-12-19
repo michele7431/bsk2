@@ -244,34 +244,23 @@ export default {async fetch(req,env){
     if(!String(row[pidx.status]??"").trim()||String(row[pidx.status]).toLowerCase()==="pending"){row[pidx.status]=hasProfileData?"assigned":"pending";rowChanged=true;}
     const canonicalLink=a.link;
     if(String(row[pidx.link]??"").trim()!==canonicalLink){row[pidx.link]=canonicalLink;linkUpdated++;rowChanged=true;}
-    // Make a readable display label from the handle. This is a generated label, not a verified legal name.
+    // Make a readable display label from the handle. This is generated, not a verified legal name.
     const rawHandle=a.handle.replace(/^@/,"").replace(/\.bsky\.social$/i,"").split(".")[0];
-    const commonWords=("angel wild coastal wifey jo sultry sabel queen princess baby sweet lovely sexy dark blue red pink black white golden silver rose bella luna star moon sky ocean beach sunny sunnygirl honey love lovely official real model girl lady miss mrs beauty gorgeous glam urban cyber dream little big happy cute hot classy elegant diva fox wolf tiger kitty cat doll xoxo rose flower summer winter autumn spring crystal ruby diamond pearl velvet sugar spice cherry candy honey bunny kitty angelic storm fire ice night light dawn dusk cloud rain snow ocean sea sunshine butterfly magic fairy goddess empress queen king royal queenie sweetie babe sweetheart").split(" ");
+    const commonWords=("angel wild coastal wifey jo sultry sabel queen princess baby sweet lovely sexy dark blue red pink black white golden silver rose bella luna star moon sky ocean beach honey love official real model girl lady beauty gorgeous glam urban cyber dream little big happy cute hot classy elegant diva fox wolf tiger kitty cat doll summer winter autumn spring crystal ruby diamond pearl velvet sugar spice cherry candy bunny storm fire ice night light dawn dusk cloud rain snow sunshine butterfly magic fairy goddess empress king royal sweetie babe").split(" ");
     const splitHandleWords=input=>{
-     let s=String(input??"").replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[._-]+/g," ").replace(/(\d+)/g," $1 ").trim();
+     const s=String(input??"").replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[._-]+/g," ").replace(/(\d+)/g," $1 ").trim();
      return s.split(/\s+/).flatMap(token=>{
       const w=token.toLowerCase();if(!/^[a-z]{7,}$/.test(w))return [token];
       const memo={};
-      const segment=(pos)=>{if(pos===w.length)return [];if(Object.prototype.hasOwnProperty.call(memo,pos))return memo[pos];let best=null;for(const word of commonWords){if(w.startsWith(word,pos)){const tail=segment(pos+word.length);if(tail&&(!best||tail.length+1>best.length))best=[word,...tail];}}memo[pos]=best;return best;};
-      const parts=segment(0);return parts&&parts.join("").length===w.length?parts:[token];
+      const segment=pos=>{if(pos===w.length)return [];if(Object.prototype.hasOwnProperty.call(memo,pos))return memo[pos];let best=null;for(const word of commonWords){if(w.startsWith(word,pos)){const tail=segment(pos+word.length);if(tail&&(!best||tail.length+1>best.length))best=[word,...tail];}}memo[pos]=best;return best;};
+      const parts=segment(0);return parts&&parts.join("")===w?parts:[token];
      });
     };
     const handleName=splitHandleWords(rawHandle).map(word=>/^\d+$/.test(word)?word:word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ");
     const oldFullName=String(row[pidx.fullname]??"").trim();
     const replaceText=value=>{let s=String(value??""),before=s;
      if(oldFullName&&oldFullName.toLowerCase()!==handleName.toLowerCase()){
-      const escaped=oldFullName.replace(/[.*+?^${}()|[\]\\]/g,"\\    // Derive FULLNAME from this account's real Bluesky handle.
-    const handleName=a.handle.replace(/^@/,"").replace(/\.bsky\.social$/i,"").split(".")[0].replace(/[._-]+/g," ").trim().replace(/\b[a-z]/g,ch=>ch.toUpperCase());
-    if(String(row[pidx.fullname]??"").trim()!==handleName){row[pidx.fullname]=handleName;rowChanged=true;}
-    const replaceText=value=>{let s=String(value??""),before=s;
-     s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
-      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle);
-     s=s.replace(/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/gi,canonicalLink);
-     s=s.replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,canonicalLink);
-     if(s!==before){replaced++;rowChanged=true;}return s;};
-    row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.fullname]=replaceText(row[pidx.fullname]);row[pidx.caption]=replaceText(row[pidx.caption]);
-");
-      s=s.replace(new RegExp(escaped,"gi"),handleName);
+      s=s.toLowerCase().split(oldFullName.toLowerCase()).join(handleName);
      }
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
       .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle);
