@@ -154,7 +154,7 @@ export default {async fetch(req,env){
      }else if(!String(row[autoHashtagsIndex]??"").trim())row[autoHashtagsIndex]="FALSE";
      if(b.importLinks){
       const idx=findAvailable(linkTable,"url",k,linkCursor);
-      if(idx>=0){const c=linkTable.__cols,src=linkTable.rows[idx],url=String(src[c.url]??"").trim();let display=c.display>=0?String(src[c.display]??"").trim():"";if(!display){try{display=new URL(url).hostname.replace(/^www\./i,"");}catch{display=url;}}row[linkUrlIndex]=url;row[linkTextIndex]=display;src[c.status]="assigned";src[c.assigned]=String(row[ki]??"");linkCursor=idx+1;linkAssigned++;}
+      if(idx>=0){const c=linkTable.__cols,src=linkTable.rows[idx],url=String(src[c.url]??"").trim();let display=c.display>=0?String(src[c.display]??"").trim():"";if(!display||display===url){display=url.replace(/^https?:\/\//i,"");}else if(/^https?:\/\//i.test(display)){display=display.replace(/^https?:\/\//i,"");}row[linkUrlIndex]=url;row[linkTextIndex]=display;src[c.status]="assigned";src[c.assigned]=String(row[ki]??"");linkCursor=idx+1;linkAssigned++;}
      }
     }
     rows.push({row_num:rows.length+2,data:row});added++;if(!hit)existing.set(k,rows[rows.length-1]);
