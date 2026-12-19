@@ -245,7 +245,7 @@ export default {async fetch(req,env){
     const canonicalLink=a.link;
     if(String(row[pidx.link]??"").trim()!==canonicalLink){row[pidx.link]=canonicalLink;linkUpdated++;rowChanged=true;}
     // Derive FULLNAME from this account's real Bluesky handle.
-    const handleName=a.handle.replace(/^@/,"").replace(/\\.bsky\\.social$/i,"").split(".")[0].replace(/[._-]+/g," ").trim().replace(/\\b[a-z]/g,ch=>ch.toUpperCase());
+    const handleName=a.handle.replace(/^@/,"").replace(/\.bsky\.social$/i,"").split(".")[0].replace(/[._-]+/g," ").trim().replace(/\b[a-z]/g,ch=>ch.toUpperCase());
     if(String(row[pidx.fullname]??"").trim()!==handleName){row[pidx.fullname]=handleName;rowChanged=true;}
     const replaceText=value=>{let s=String(value??""),before=s;
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
