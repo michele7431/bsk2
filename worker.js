@@ -100,7 +100,7 @@ export default {async fetch(req,env){
    const count=(n,h)=>{const k=find(n);if(!k)return 0;const t=tables[k],i=t.headers.findIndex(x=>String(x).trim().toLowerCase()===h.toLowerCase());return t.rows.filter(x=>i>=0&&x[i]).length;};
    return json({tables:names.length,tableNames:names,rows,accounts:count("Credentials","BSKY_HANDLE"),posts:count("PostPlan","File Name"),storage:"Cloudflare KV"});
   }
-  if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");let t=await getTable(env,n);if(String(n).trim().toLowerCase()==="hashtag"&&!t.headers.length){t={headers:["hashtags","count","likes","seed","status"],rows:t.rows||[]};await saveTable(env,"HashTag",t);}if(String(n).trim().toLowerCase()==="profiledata"&&!t.headers.length){t={headers:["BSKY_HANDLE","IMAGE_FILENAME","FULLNAME","CAPTION","BIO","ASSIGNED_TO","PIN_PREVIEW_STATUS","PIN_PREVIEW_POST_URI"],rows:t.rows||[]};await saveTable(env,"Profiledata",t);}return json({headers:t.headers,rows:toRows(t)});}
+  if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");let t=await getTable(env,n);if(String(n).trim().toLowerCase()==="hashtag"&&!t.headers.length){t={headers:["hashtags","count","likes","seed","status"],rows:t.rows||[]};await saveTable(env,"HashTag",t);}if(String(n).trim().toLowerCase()==="profiledata"&&!t.headers.length){t={headers:["BSKY_HANDLE","IMAGE_FILENAME","BIO","FULLNAME","LINK_URL","CAPTION","ASSIGNED_TO","PIN_PREVIEW_STATUS","PIN_PREVIEW_POST_URI"],rows:t.rows||[]};await saveTable(env,"Profiledata",t);}return json({headers:t.headers,rows:toRows(t)});}
   if(p==="/api/admin/setting"&&req.method==="POST"){
    const b=await req.json(),rowNum=Number(b.row_num),value=String(b.value??""),key=String(b.key??"").trim(),t=await getTable(env,"Settings"),rows=toRows(t),row=rows.find(x=>x.row_num===rowNum);
    const ki=t.headers.findIndex(x=>String(x).trim().toLowerCase()==="key"),vi=t.headers.findIndex(x=>String(x).trim().toLowerCase()==="value");
@@ -113,7 +113,7 @@ export default {async fetch(req,env){
   if(p==="/api/admin/bulk"&&req.method==="POST"){
    const b=await req.json(),name=String(b.table||""),incoming=Array.isArray(b.rows)?b.rows:[],mode=["skip","update","add"].includes(b.duplicateMode)?b.duplicateMode:"skip";
    if(!name||!incoming.length)return err("Choose a table and provide at least one row");
-   const t=await getTable(env,name),isCredentials=name.trim().toLowerCase()==="credentials";
+   const t=await getTable(env,name),isCredentials=name.trim().toLowerCase()==="credentials",isProfiledata=name.trim().toLowerCase()==="profiledata";
    const ensureHeader=(table,label)=>{let i=table.headers.findIndex(h=>String(h).trim().toLowerCase()===label.toLowerCase());if(i<0){table.headers.push(label);i=table.headers.length-1;}return i;};
    const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase();
    let autoHashtagsIndex=-1,hashtagsIndex=-1,linkUrlIndex=-1,linkTextIndex=-1;
@@ -140,8 +140,11 @@ export default {async fetch(req,env){
     return -1;
    };
    let added=0,updated=0,skipped=0;
+   let credentialMap=new Map(),profileHandleIndex=-1,profileLinkIndex=-1;
+   if(isProfiledata){const ct=await getTable(env,"Credentials"),chi=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle"),cli=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="link_url");profileHandleIndex=ensureHeader(t,"BSKY_HANDLE");ensureHeader(t,"IMAGE_FILENAME");ensureHeader(t,"BIO");ensureHeader(t,"FULLNAME");profileLinkIndex=ensureHeader(t,"LINK_URL");ensureHeader(t,"CAPTION");ensureHeader(t,"ASSIGNED_TO");ensureHeader(t,"PIN_PREVIEW_STATUS");ensureHeader(t,"PIN_PREVIEW_POST_URI");if(chi>=0&&cli>=0)for(const cr of ct.rows){const ch=norm(cr[chi]);if(ch)credentialMap.set(ch,String(cr[cli]??"").trim());}}
    for(const raw of incoming){
     const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
+    if(isProfiledata){const handle=norm(row[profileHandleIndex]);if(!String(row[profileLinkIndex]??"").trim())row[profileLinkIndex]=credentialMap.get(handle)||"";}
     const k=norm(row[ki]);if(!k){skipped++;continue;}const hit=existing.get(k);
     if(hit&&mode==="skip"){skipped++;continue;}
     if(hit&&mode==="update"){for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)hit.data[i]=row[i];updated++;continue;}
@@ -211,6 +214,29 @@ export default {async fetch(req,env){
    }
    const sync=await dispatchMegaSync(env);
    return json({ok:true,deletedAccount:removedHandle||null,deletedReports:cleaned.Report,deletedPostAnalytics:cleaned.PostAnalytics,megaSync:sync});
+  }
+  if(p==="/api/admin/profiledata-sync"&&req.method==="POST"){
+   const pt=await getTable(env,"Profiledata"),ct=await getTable(env,"Credentials");
+   const ph=pt.headers.map(x=>String(x).trim().toLowerCase()),ch=ct.headers.map(x=>String(x).trim().toLowerCase());
+   const pidx={handle:ph.indexOf("bsky_handle"),bio:ph.indexOf("bio"),caption:ph.indexOf("caption"),link:ph.indexOf("link_url"),assigned:ph.indexOf("assigned_to")},cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url")};
+   if(pidx.handle<0||cidx.handle<0)return err("Profiledata and Credentials must both contain BSKY_HANDLE");
+   const accounts=new Map();for(const r of ct.rows){const h=String(r[cidx.handle]??"").trim().replace(/^@/,"").toLowerCase();if(h)accounts.set(h,{handle:String(r[cidx.handle]??"").trim().replace(/^@/,""),link:cidx.link>=0?String(r[cidx.link]??"").trim():""});}
+   let matched=0,links=0,replaced=0,unmatched=0;
+   for(const r of pt.rows){const raw=String(r[pidx.handle]??"").trim().replace(/^@/,""),h=raw.toLowerCase(),account=accounts.get(h);if(!account){unmatched++;continue;}matched++;
+    if(pidx.link>=0&&account.link){r[pidx.link]=account.link;links++;}
+    const replaceText=value=>{let s=String(value??""),before=s;s=s.replace(/@(?:username|bsky_username|bsky_handle|handle)\b/gi,"@"+account.handle).replace(/\{(?:username|bsky_username|bsky_handle|handle)\}/gi,account.handle).replace(/\{(?:link|url)\}/gi,account.link);if(s!==before)replaced++;return s;};
+    if(pidx.bio>=0)r[pidx.bio]=replaceText(r[pidx.bio]);if(pidx.caption>=0)r[pidx.caption]=replaceText(r[pidx.caption]);if(pidx.assigned>=0&&!String(r[pidx.assigned]??"").trim())r[pidx.assigned]=account.handle;
+   }
+   await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});const sync=await dispatchMegaSync(env);
+   return json({ok:true,matched,linksInherited:links,placeholderFieldsUpdated:replaced,unmatched,megaSync:sync});
+  }
+  if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
+   const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
+   if(!requested.length)return err("Select at least one profile row");if(requested.length>1000)return err("Bulk removal is limited to 1,000 profile rows per request");
+   const t=await getTable(env,"Profiledata"),rows=toRows(t),selected=new Set(requested),kept=rows.filter(x=>!selected.has(Number(x.row_num))),deleted=rows.length-kept.length;
+   if(!deleted)return err("No selected profile rows were found",404);
+   await saveTable(env,"Profiledata",{headers:t.headers,rows:kept.map(x=>x.data)});const sync=await dispatchMegaSync(env);
+   return json({ok:true,deletedProfiles:deleted,megaSync:sync});
   }
   if(p==="/api/admin/replace-table"&&req.method==="POST"){const b=await req.json();if(!b.table||!Array.isArray(b.rows))return err("Invalid replacement table");const t=await getTable(env,b.table);await saveTable(env,b.table,{headers:t.headers,rows:b.rows});const sync=await dispatchMegaSync(env);return json({rows:b.rows.length,megaSync:sync});}
   if(p==="/api/admin/export"&&req.method==="GET"){const tables=await allTables(env),tableVersions=await getDirty(env);return json({schemaVersion:1,tables,tableVersions,exportedAt:new Date().toISOString(),storage:"cloudflare-kv"});}
