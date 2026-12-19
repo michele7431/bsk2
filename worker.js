@@ -14,6 +14,96 @@ function parseRange(range){
  const a=co(parts[0]),b=co(parts[1]||parts[0]);return {table,c1:a.c||1,r1:a.r||1,c2:b.c,r2:b.r};
 }
 const keyFor=n=>PREFIX+encodeURIComponent(String(n));
+
+// One SQLite-backed Durable Object per table keeps writes isolated and strongly consistent.
+function encodeBase64(bytes){
+ let binary="";
+ for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+ return btoa(binary);
+}
+function decodeBase64(value){
+ const binary=atob(value),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
+export class TableStore {
+ constructor(ctx,env){
+  this.ctx=ctx;this.env=env;
+  ctx.blockConcurrencyWhile(async()=>{
+   ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+   ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS chunks (part INTEGER PRIMARY KEY, data TEXT NOT NULL)");
+  });
+ }
+ readState(){
+  return Object.fromEntries(this.ctx.storage.sql.exec("SELECT key,value FROM state").toArray().map(x=>[x.key,x.value]));
+ }
+ readSnapshot(){
+  const state=this.readState(),count=Number(state.chunkCount||0);
+  if(!count)return {exists:false,headers:[],rows:[],dirtyVersion:state.dirtyVersion||null,updatedAt:state.updatedAt||null};
+  const chunks=this.ctx.storage.sql.exec("SELECT data FROM chunks ORDER BY part").toArray();
+  if(chunks.length!==count)throw Error("Durable Object table snapshot is incomplete; refusing to return partial data");
+  const parts=chunks.map(x=>decodeBase64(x.data)),size=parts.reduce((n,x)=>n+x.length,0),all=new Uint8Array(size);
+  let offset=0;for(const part of parts){all.set(part,offset);offset+=part.length;}
+  const value=JSON.parse(new TextDecoder().decode(all));
+  if(!Array.isArray(value.headers)||!Array.isArray(value.rows))throw Error("Durable Object table snapshot has an invalid schema");
+  return {...value,exists:true,dirtyVersion:state.dirtyVersion||null,updatedAt:state.updatedAt||null};
+ }
+ writeSnapshot(body){
+  const value={headers:Array.isArray(body.headers)?body.headers:[],rows:Array.isArray(body.rows)?body.rows:[]};
+  const serialized=JSON.stringify(value),bytes=new TextEncoder().encode(serialized),old=this.readSnapshot();
+  const same=old.exists&&JSON.stringify({headers:old.headers,rows:old.rows})===serialized;
+  const dirtyVersion=body.markDirty===false?"":(body.dirtyVersion||crypto.randomUUID());
+  if(same&&String(old.dirtyVersion||"")===dirtyVersion)return {ok:true,unchanged:true,dirtyVersion:old.dirtyVersion||null};
+  const parts=[];
+  for(let i=0;i<bytes.length;i+=256*1024)parts.push(encodeBase64(bytes.subarray(i,i+256*1024)));
+  this.ctx.storage.transactionSync(()=>{
+   this.ctx.storage.sql.exec("DELETE FROM chunks");
+   for(let i=0;i<parts.length;i++)this.ctx.storage.sql.exec("INSERT INTO chunks(part,data) VALUES(?,?)",i,parts[i]);
+   const put=(key,val)=>this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",key,String(val));
+   put("chunkCount",parts.length);put("dirtyVersion",dirtyVersion);put("updatedAt",new Date().toISOString());
+  });
+  return {ok:true,unchanged:false,dirtyVersion:dirtyVersion||null,chunks:parts.length,bytes:bytes.length};
+ }
+ clearDirty(version){
+  const state=this.readState(),current=state.dirtyVersion||"";
+  if(!current||current!==String(version||""))return {ok:true,cleared:false};
+  this.ctx.storage.sql.exec("INSERT INTO state(key,value) VALUES('dirtyVersion','') ON CONFLICT(key) DO UPDATE SET value=''");
+  return {ok:true,cleared:true};
+ }
+ async fetch(request){
+  try{
+   const url=new URL(request.url);
+   if(url.pathname==="/table"&&request.method==="GET")return json(this.readSnapshot());
+   if(url.pathname==="/table"&&request.method==="PUT")return json(this.writeSnapshot(await request.json()));
+   if(url.pathname==="/status"&&request.method==="GET"){const s=this.readState();return json({dirtyVersion:s.dirtyVersion||null,updatedAt:s.updatedAt||null,chunkCount:Number(s.chunkCount||0)});}
+   if(url.pathname==="/mark-synced"&&request.method==="POST")return json(this.clearDirty((await request.json()).version));
+   return err("Not found",404);
+  }catch(e){return err(e?.message||"Durable Object storage error",500);}
+ }
+}
+async function doTableRequest(env,name,path,method="GET",body){
+ const stub=env.TABLES.getByName(String(name));
+ const response=await stub.fetch(new Request("https://table-store"+path,{method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)}));
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||"Durable Object table request failed");
+ return result;
+}
+async function getDoTable(env,name){
+ return doTableRequest(env,name,"/table","GET");
+}
+async function putDoTable(env,name,table,dirtyVersion=null){
+ return doTableRequest(env,name,"/table","PUT",{headers:table.headers,rows:table.rows,dirtyVersion,markDirty:!!dirtyVersion});
+}
+async function updateDoRegistry(env,names,counts={}){
+ const current=await getDoTable(env,"__registry");
+ const rows=(current.rows||[]).filter(r=>names.some(n=>String(n).toLowerCase()===String(r[0]||"").toLowerCase()));
+ for(const name of names){
+  const hit=rows.find(r=>String(r[0]).toLowerCase()===String(name).toLowerCase());
+  const count=Number(counts[name]??hit?.[1]??0);
+  if(hit)hit[1]=count;else rows.push([name,count]);
+ }
+ await putDoTable(env,"__registry",{headers:["TABLE_NAME","ROW_COUNT"],rows},null);
+}
 async function getDirty(env){
  const names=await getNames(env),pairs=await Promise.all(names.map(async n=>[n,await env.SETTINGS.get(dirtyKeyFor(n))]));
  return Object.fromEntries(pairs.filter(([,v])=>v));
