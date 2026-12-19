@@ -500,10 +500,17 @@ export default {async fetch(req,env){
    for(const [n,v] of Object.entries(versions))if(dirty[n]===v){
     if(env.TABLES){
      let fallback=null;if(env.SETTINGS)try{fallback=await env.SETTINGS.get(fallbackKeyFor(n),"json");}catch{}
-     let result={cleared:false};try{result=await doTableRequest(env,n,"/mark-synced","POST",{version:v});}catch{}
      const fallbackMatches=fallback?.dirtyVersion===v;
-     if(fallbackMatches&&env.SETTINGS)try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
-     if(result.cleared||fallbackMatches)cleared++;
+     if(fallbackMatches&&env.SETTINGS){
+      let promoted=false;
+      try{await putDoTable(env,n,fallback,null);promoted=true;}catch{}
+      if(promoted){try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}}
+      else {const clean={...fallback,dirtyVersion:null,updatedAt:new Date().toISOString()};try{await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(clean));}catch{}}
+      cleared++;
+     }else{
+      let result={cleared:false};try{result=await doTableRequest(env,n,"/mark-synced","POST",{version:v});}catch{}
+      if(result.cleared)cleared++;
+     }
     }else {await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}
    }
    const remaining=await getDirty(env);return json({ok:true,cleared,remaining:Object.keys(remaining).length});
