@@ -6,6 +6,11 @@ on:
       - "worker.js"
       - "wrangler.toml"
       - "public/**"
+      - "bsky_poster.py"
+      - "prepare_parallel_batches.py"
+      - "workflow_db.py"
+      - "run_mega_posting.py"
+      - "poster_migrate.py"
       - ".github/workflows/cloudflare-d1-deploy.yml"
   workflow_dispatch:
 permissions:
@@ -21,6 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate posting workflow Python syntax
+        run: python -m py_compile bsky_poster.py prepare_parallel_batches.py workflow_db.py run_mega_posting.py poster_migrate.py
       - name: Install Wrangler
         run: npm install --global wrangler@4
       - name: Validate dashboard JavaScript
