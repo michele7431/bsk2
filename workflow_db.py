@@ -19,7 +19,7 @@ def normalize(path):
     data = load(path)
     names = ("Credentials", "Backupacc", "mixmul", "vidimages", "Report",
              "Profiledata", "Settings", "PostPlan", "Sheet5", "LinkPlan",
-             "Sheet6", "profiledataa", "PostAnalytics", "Proxies")
+             "Sheet6", "profiledataa", "PostAnalytics", "Proxies", "HashTag")
     if "tables" not in data and isinstance(data.get("tabs"), dict):
         converted = {}
         for name, value in data["tabs"].items():
@@ -175,7 +175,7 @@ def merge(base_path, results_dir, expected):
     target.mkdir(exist_ok=True)
     print("Kept original base sessions; ignored non-mergeable parallel refreshes.")
     print(f"Merged {len(files)} isolated batch snapshots.")
-    for name in ("Credentials", "PostPlan", "LinkPlan", "Report", "PostAnalytics", "Proxies"):
+    for name in ("Credentials", "PostPlan", "LinkPlan", "HashTag", "Report", "PostAnalytics", "Proxies"):
         table = merged["tables"].get(name, {})
         print(f"{name}: {len(table.get('rows', []))} rows")
     print("Encrypted sessions merged.")
