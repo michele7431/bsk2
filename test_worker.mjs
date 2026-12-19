@@ -34,7 +34,7 @@ const request = (path, method = "GET", body) => new Request("https://worker.test
 const summaryResponse = await worker.fetch(request("/api/admin/summary"), env);
 const summary = await summaryResponse.json();
 if (!summaryResponse.ok || summary.accounts !== 1 || summary.posts !== 2) throw new Error("Overview summary regression");
-if (env.SETTINGS.reads !== 3) throw new Error("Overview must read metadata + Credentials + PostPlan only; got " + env.SETTINGS.reads);
+if (env.SETTINGS.reads !== 4) throw new Error("Overview should read metadata once and each of the three tables once; got " + env.SETTINGS.reads);
 
 env.SETTINGS.reads = 0;
 const writesBefore = env.SETTINGS.writes;
