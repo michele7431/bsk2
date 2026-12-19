@@ -2315,9 +2315,11 @@ def load_link_plan(force_refresh=False):
         caption  = cell(values, excel_row, cap_idx) if cap_idx else ""
         hashtags = cell(values, excel_row, hashtags_idx) if hashtags_idx else ""
         status   = cell(values, excel_row, status_idx) if status_idx else ""
+        posted_at_idx = ci("posted at", "posted_at")
         out.append({
             "url": url, "caption": caption, "hashtags": hashtags, "status": status,
-            "row": excel_row, "status_col": status_idx,
+            "row": excel_row, "status_col": status_idx, "posted_at_col": posted_at_idx,
+            "posted_at": cell(values, excel_row, posted_at_idx) if posted_at_idx else "",
         })
     return out
 
@@ -2355,8 +2357,15 @@ def mark_url_posted(entry):
     if entry["status_col"] is None:
         return
     tab_name = get_link_plan_tab_name()
-    rng = qrange(tab_name, f"{col_letter(entry['status_col'])}{entry['row']}")
-    sheets_update(rng, [[POSTED_STATUS_VALUE]])
+    updates = [{"range": qrange(tab_name, f"{col_letter(entry['status_col'])}{entry['row']}"),
+                "values": [[POSTED_STATUS_VALUE]]}]
+    if entry.get("posted_at_col"):
+        stamp = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+        updates.append({"range": qrange(tab_name, f"{col_letter(entry['posted_at_col'])}{entry['row']}"),
+                        "values": [[stamp]]})
+        entry["posted_at"] = stamp
+    sheets_batch_update_values(updates)
+    entry["status"] = POSTED_STATUS_VALUE
     _live_dashboard_checkpoint(f"Posted LinkPlan URL: {entry.get('url', '')}")
 
 
