@@ -37,6 +37,8 @@ After deploying the Worker migration, run **Actions → Restore MEGA database to
 
 Cloudflare's published Workers Free Durable Objects allowance includes 100,000 requests/day, 100,000 SQL rows written/day, and 5 GB total SQLite storage. These are finite daily/account limits, not unlimited capacity. The Worker also remains subject to its own Free request limit. SQLite-backed Durable Objects provide transactional, strongly consistent storage and support point-in-time recovery. The former D1 database remains unbound; this design does not require D1 or a paid Workers plan.
 
+If a Durable Object SQL write/storage limit is reached while KV still has capacity, the Worker automatically stores the affected table snapshot in a separate KV overflow key, serves that newer snapshot to the dashboard, and includes it in the MEGA backup workflow. After MEGA acknowledges the version, the Worker promotes the snapshot back into Durable Objects when possible; otherwise it keeps the clean overflow copy available until promotion succeeds. The dashboard status line identifies when this overflow path is active. If both storage services exhaust their allowances, writes are rejected clearly rather than reported as saved.
+
 ## GitHub repository secrets
 
 Open **Settings → Secrets and variables → Actions** and create:
