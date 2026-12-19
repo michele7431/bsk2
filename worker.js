@@ -487,7 +487,8 @@ export default {async fetch(req,env){
     displayNameSplitter.addWords(nameWords);
     const splitName=displayNameSplitter.splitSentence(rawHandle,{camelCaseSplitter:true,capitalizeFirstLetter:true,joinWords:true}).trim();
     const generatedHandleName=splitName.includes(" ")?splitName:splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
-    const verifiedDisplayName=profileNames.get(h)||"";
+    const candidateDisplayName=profileNames.get(h)||"";
+    const verifiedDisplayName=/\s/.test(candidateDisplayName.trim())?candidateDisplayName.trim():"";
     const savedCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
     const compactHandle=norm(rawHandle).replace(/[^a-z0-9]/g,"");
     const compactSavedName=norm(savedCredentialName).replace(/[^a-z0-9]/g,"");
