@@ -219,10 +219,12 @@ export default {async fetch(req,env){
    const pt=await getTable(env,"Profiledata"),ct=await getTable(env,"Credentials");
    const ensure=(name)=>{let i=pt.headers.findIndex(x=>String(x).trim().toLowerCase()===name.toLowerCase());if(i<0){pt.headers.push(name);i=pt.headers.length-1;}return i;};
    const pidx={handle:ensure("BSKY_HANDLE"),image:ensure("IMAGE_FILENAME"),bio:ensure("BIO"),fullname:ensure("FULLNAME"),caption:ensure("CAPTION"),link:ensure("LINK_URL"),assigned:ensure("ASSIGNED_TO"),status:ensure("STATUS")};
-   const ch=ct.headers.map(x=>String(x).trim().toLowerCase()),cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url")};
+   let credentialFullnameIndex=ct.headers.findIndex(x=>String(x).trim().toLowerCase()==="fullname");
+   if(credentialFullnameIndex<0){credentialFullnameIndex=ct.headers.length;ct.headers.push("FULLNAME");}
+   const ch=ct.headers.map(x=>String(x).trim().toLowerCase()),cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url"),fullname:credentialFullnameIndex};
    if(cidx.handle<0)return err("Credentials must contain BSKY_HANDLE");
    const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase();
-   const accounts=new Map();for(const r of ct.rows){const raw=String(r[cidx.handle]??"").trim().replace(/^@/,"");const h=norm(raw);if(h)accounts.set(h,{handle:raw,link:"https://bsky.app/profile/"+raw});}
+   const accounts=new Map();for(const r of ct.rows){const raw=String(r[cidx.handle]??"").trim().replace(/^@/,"");const h=norm(raw);if(h)accounts.set(h,{handle:raw,link:"https://bsky.app/profile/"+raw,credentialRow:r});}
    // Match only by explicit BSKY_HANDLE, then ASSIGNED_TO. Never use image filenames for identity.
    const profileFor=new Map(),claimedRows=new Set();
    for(const r of pt.rows){const handle=norm(r[pidx.handle]);if(handle&&accounts.has(handle)&&!profileFor.has(handle)){profileFor.set(handle,r);claimedRows.add(r);}}
@@ -257,6 +259,7 @@ export default {async fetch(req,env){
      });
     };
     const handleName=splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
+    if(a.credentialRow&&String(a.credentialRow[cidx.fullname]??"").trim()!==handleName)a.credentialRow[cidx.fullname]=handleName;
     const oldFullName=String(row[pidx.fullname]??"").trim();
     // Extract a first name from common bio introductions, even if FULLNAME is blank.
     const sourceBio=String(row[pidx.bio]??"");
@@ -287,7 +290,9 @@ export default {async fetch(req,env){
     if(rowChanged)rowsUpdated++;
    }
    const unusedTemplates=pt.rows.filter(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim())).length;
-   await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});const sync=await dispatchMegaSync(env);
+   await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});
+   await saveTable(env,"Credentials",{headers:ct.headers,rows:ct.rows});
+   const sync=await dispatchMegaSync(env);
    return json({ok:true,matched,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,unusedTemplates,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
