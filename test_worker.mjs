@@ -3,7 +3,7 @@ import { webcrypto } from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const source = await readFile(new URL("./worker.js", import.meta.url), "utf8");
-const { default: worker } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+const { default: worker } = await import(new URL("./worker.js", import.meta.url));
 
 class MemoryKV {
   constructor(seed = {}) { this.data = new Map(Object.entries(seed)); this.reads = 0; this.writes = 0; this.deletes = 0; this.failKey = null; }
