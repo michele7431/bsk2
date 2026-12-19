@@ -140,6 +140,7 @@ async function getTable(env,n){
    const legacy=await env.SETTINGS.get(keyFor(n),"json");
    if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows)){
     await putDoTable(env,n,legacy,null);
+    const names=await getNames(env);await updateDoRegistry(env,names,{[n]:legacy.rows.length});
     return legacy;
    }
   }
@@ -245,7 +246,10 @@ export default {async fetch(req,env){
    // Loading every table here multiplied dashboard refresh reads unnecessarily.
    const names=await getNames(env),wanted=names.filter(n=>["credentials","postplan"].includes(String(n).toLowerCase()));
    const loaded=await Promise.all(wanted.map(async n=>[n,await getTable(env,n)]));
-   const tables=Object.fromEntries(loaded),rows=Object.values(tables).reduce((s,t)=>s+t.rows.length,0);
+   const tables=Object.fromEntries(loaded);
+   let rows=Object.values(tables).reduce((s,t)=>s+t.rows.length,0);
+   if(env.TABLES){const registry=await getDoTable(env,"__registry");if(registry.exists)rows=(registry.rows||[]).reduce((sum,r)=>sum+Math.max(0,Number(r[1])||0),0);}
+   else {const all=await allTables(env);rows=Object.values(all).reduce((sum,t)=>sum+t.rows.length,0);}
    const find=(n)=>Object.keys(tables).find(x=>x.toLowerCase()===n.toLowerCase());
    const count=(n,h)=>{const k=find(n);if(!k)return 0;const t=tables[k],i=t.headers.findIndex(x=>String(x).trim().toLowerCase()===h.toLowerCase());return t.rows.filter(x=>i>=0&&x[i]).length;};
    return json({tables:names.length,tableNames:names,rows,accounts:count("Credentials","BSKY_HANDLE"),posts:count("PostPlan","File Name"),storage:env.TABLES?"Cloudflare Durable Objects SQLite":"Cloudflare KV"});
