@@ -105,25 +105,64 @@ async function updateDoRegistry(env,names,counts={}){
  await putDoTable(env,"__registry",{headers:["TABLE_NAME","ROW_COUNT"],rows},null);
 }
 async function getDirty(env){
- const names=await getNames(env),pairs=await Promise.all(names.map(async n=>[n,await env.SETTINGS.get(dirtyKeyFor(n))]));
+ const names=await getNames(env);
+ if(env.TABLES){
+  const pairs=await Promise.all(names.map(async n=>[n,(await doTableRequest(env,n,"/status")).dirtyVersion]));
+  return Object.fromEntries(pairs.filter(([,v])=>v));
+ }
+ const pairs=await Promise.all(names.map(async n=>[n,await env.SETTINGS.get(dirtyKeyFor(n))]));
  return Object.fromEntries(pairs.filter(([,v])=>v));
 }
-async function markDirty(env,n){const v=crypto.randomUUID();await env.SETTINGS.put(dirtyKeyFor(n),v);return v;}
+async function markDirty(env,n){
+ const v=crypto.randomUUID();
+ if(env.TABLES){await doTableRequest(env,n,"/table","PUT",{headers:(await getTable(env,n)).headers,rows:(await getTable(env,n)).rows,dirtyVersion:v,markDirty:true});return v;}
+ await env.SETTINGS.put(dirtyKeyFor(n),v);return v;
+}
 async function getNames(env){
+ if(env.TABLES){
+  const registry=await getDoTable(env,"__registry");
+  if(registry.exists&&Array.isArray(registry.rows)&&registry.rows.length)return registry.rows.map(r=>String(r[0]||"")).filter(Boolean);
+  if(env.SETTINGS){
+   const meta=await env.SETTINGS.get(META_KEY,"json");
+   if(Array.isArray(meta?.tables)){await updateDoRegistry(env,meta.tables,{});return meta.tables;}
+  }
+  return [];
+ }
  const meta=await env.SETTINGS.get(META_KEY,"json");
  if(Array.isArray(meta?.tables))return meta.tables;
  return [];
 }
 async function getTable(env,n){
+ if(env.TABLES){
+  const stored=await getDoTable(env,n);
+  if(stored.exists)return {headers:stored.headers,rows:stored.rows,_dirtyVersion:stored.dirtyVersion||null};
+  if(env.SETTINGS){
+   const legacy=await env.SETTINGS.get(keyFor(n),"json");
+   if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows)){
+    await putDoTable(env,n,legacy,null);
+    return legacy;
+   }
+  }
+  return {headers:[],rows:[]};
+ }
  const raw=await env.SETTINGS.get(keyFor(n),"json");
  if(raw&&Array.isArray(raw.headers)&&Array.isArray(raw.rows))return raw;
-
  return {headers:[],rows:[]};
 }
 function toRows(table){return (table.rows||[]).map((data,i)=>({row_num:i+2,data:Array.isArray(data)?data:[]}));}
 async function saveTable(env,n,table){
- if(!env.SETTINGS)throw Error("Cloudflare KV binding SETTINGS is missing");
+ if(!env.SETTINGS&&!env.TABLES)throw Error("No storage binding is configured");
  const value={headers:Array.isArray(table.headers)?table.headers:[],rows:Array.isArray(table.rows)?table.rows:[]};
+ if(env.TABLES){
+  const serialized=JSON.stringify(value),previous=await getDoTable(env,n);
+  if(previous.exists&&JSON.stringify({headers:previous.headers,rows:previous.rows})===serialized)return {unchanged:true};
+  const names=await getNames(env),isNew=!names.some(x=>String(x).toLowerCase()===String(n).toLowerCase());
+  if(isNew)names.push(n);
+  await updateDoRegistry(env,names,{[n]:value.rows.length});
+  const version=crypto.randomUUID();
+  const saved=await putDoTable(env,n,value,version);
+  return {...saved,unchanged:false,dirtyVersion:version,storage:"durable-objects-sqlite"};
+ }
  const serialized=JSON.stringify(value),bytes=new TextEncoder().encode(serialized).byteLength;
  if(bytes>25*1024*1024)throw Error("Table "+n+" exceeds Cloudflare KV's 25 MiB value limit");
  // Avoid spending two KV writes when a caller saves an unchanged table (common in profile sync).
