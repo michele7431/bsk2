@@ -3705,16 +3705,20 @@ def run_profile_setup(client, handle, cfg):
             local, _name, _claimed, _remote = _download_mega_image(
                 cfg["profile_images_folder"], entry["image"])
             if not local or not os.path.exists(local) or os.path.getsize(local) == 0:
-                raise RuntimeError(f"image '{entry['image']}' not found/empty in Mega folder "
-                                   f"'{cfg['profile_images_folder']}' (searched all Mega remotes).")
-            print(f"[profile-debug] downloaded {local} ({os.path.getsize(local)/1024:.0f} KB) "
-                  f"from remote '{_remote}'")
-            with open(local, "rb") as _f:
-                img_bytes = _f.read()          # raw bytes, exactly like the standalone script
-            if len(img_bytes) > 950 * 1024:    # Bluesky avatar limit is ~1 MB
-                print(f"[profile-debug] image is {len(img_bytes)/1024:.0f} KB — shrinking to fit.")
-                img_bytes = _square_avatar_bytes(local)
-            print(f"[profile-debug] avatar bytes ready: {len(img_bytes)/1024:.0f} KB")
+                print(f"[profile-debug] WARNING: image '{entry['image']}' not found/empty in "
+                      f"Mega folder '{cfg['profile_images_folder']}' (searched all Mega remotes); "
+                      "continuing with bio/name/pronouns.")
+                need_avatar = False
+                need_banner = False
+            else:
+                print(f"[profile-debug] downloaded {local} ({os.path.getsize(local)/1024:.0f} KB) "
+                      f"from remote '{_remote}'")
+                with open(local, "rb") as _f:
+                    img_bytes = _f.read()
+                if len(img_bytes) > 950 * 1024:
+                    print(f"[profile-debug] image is {len(img_bytes)/1024:.0f} KB — shrinking to fit.")
+                    img_bytes = _square_avatar_bytes(local)
+                print(f"[profile-debug] avatar bytes ready: {len(img_bytes)/1024:.0f} KB")
 
             if need_avatar:
                 # Upload, then replace record.avatar (same as standalone script).
