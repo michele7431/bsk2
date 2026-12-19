@@ -485,7 +485,7 @@ export default {async fetch(req,env){
   return err("Not found",404);
  }catch(e){
   const message=String(e?.message||"Internal error");
-  const quota=/quota|limit|too many requests|daily limit|SQLITE_FULL|\b429\b/i.test(message);
+  const quota=/quota|limit exceeded|daily limit|too many requests|SQLITE_FULL|maximum.*(?:limit|quota)|exceeded.*(?:limit|quota)|\b429\b/i.test(message);
   return err(quota?"Cloudflare primary storage has rejected this operation because a Free-plan usage or storage limit was reached. The change was not confirmed as saved; the canonical MEGA database was not modified by this request. Try again after the UTC daily reset or free storage space.":message,quota?429:500);
  }
 }};
