@@ -157,15 +157,12 @@ async function getTable(env,n){
    return {headers:fallback.headers||[],rows:fallback.rows||[],_dirtyVersion:fallback.dirtyVersion||null,_fallback:true};
   if(stored.exists)return {headers:stored.headers,rows:stored.rows,_dirtyVersion:stored.dirtyVersion||null};
   if(env.SETTINGS){
-   try{
-    const legacy=await env.SETTINGS.get(keyFor(n),"json");
-    if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows)){
-     const legacyDirty=await env.SETTINGS.get(dirtyKeyFor(n));
-     await putDoTable(env,n,legacy,legacyDirty||null);
-     const names=await getNames(env);await updateDoRegistry(env,names,{[n]:legacy.rows.length});
-     return {...legacy,_dirtyVersion:legacyDirty||null};
-    }
-   }catch{/* KV read quota may be exhausted; the MEGA snapshot can repopulate this table. */}
+   let legacy=null,legacyDirty=null;
+   try{legacy=await env.SETTINGS.get(keyFor(n),"json");if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows))legacyDirty=await env.SETTINGS.get(dirtyKeyFor(n));}catch{/* KV read quota may be exhausted; the MEGA snapshot can repopulate this table. */}
+   if(legacy&&Array.isArray(legacy.headers)&&Array.isArray(legacy.rows)){
+    try{await putDoTable(env,n,legacy,legacyDirty||null);const names=await getNames(env);await updateDoRegistry(env,names,{[n]:legacy.rows.length});}catch{/* Keep serving the legacy copy and its dirty marker through the KV fallback path. */}
+    return {...legacy,_dirtyVersion:legacyDirty||null};
+   }
   }
   return {headers:[],rows:[]};
  }
