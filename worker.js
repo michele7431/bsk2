@@ -221,7 +221,7 @@ export default {async fetch(req,env){
    const pidx={handle:ensure("BSKY_HANDLE"),image:ensure("IMAGE_FILENAME"),bio:ensure("BIO"),fullname:ensure("FULLNAME"),caption:ensure("CAPTION"),link:ensure("LINK_URL"),assigned:ensure("ASSIGNED_TO"),status:ensure("STATUS")};
    const ch=ct.headers.map(x=>String(x).trim().toLowerCase()),cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url")};
    if(cidx.handle<0)return err("Credentials must contain BSKY_HANDLE");
-   const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\\/\\/(?:www\\.)?bsky\\.app\\/profile\\//i,"").replace(/\\/$/,"").toLowerCase();
+   const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase();
    const accounts=new Map();for(const r of ct.rows){const raw=String(r[cidx.handle]??"").trim().replace(/^@/,"");const h=norm(raw);if(h)accounts.set(h,{handle:raw,link:"https://bsky.app/profile/"+raw});}
    const profileFor=new Map();for(const r of pt.rows){const h=norm(r[pidx.handle])||norm(r[pidx.assigned]);if(h&&!profileFor.has(h)){if(!norm(r[pidx.handle]))r[pidx.handle]=String(r[pidx.assigned]??"").trim().replace(/^@/,"");profileFor.set(h,r);}}
    let matched=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0;
@@ -243,9 +243,9 @@ export default {async fetch(req,env){
     if(String(row[pidx.link]??"").trim()!==canonicalLink){row[pidx.link]=canonicalLink;linkUpdated++;rowChanged=true;}
     const replaceText=value=>{let s=String(value??""),before=s;
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
-      .replace(/\\{\\{?(?:username|bsky_username|bsky_handle|handle)\\}\\}?/gi,a.handle);
-     s=s.replace(/(?:https?:\\/\\/|www\\.)[^\\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}(?:\\/[^\\s<>"']*)?/gi,canonicalLink);
-     s=s.replace(/\\{\\{?(?:link|url|link_url)\\}\\}?|\\[(?:link|url|link_url)\\]|\\bLINK_URL\\b/gi,canonicalLink);
+      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle);
+     s=s.replace(/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/gi,canonicalLink);
+     s=s.replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,canonicalLink);
      if(s!==before){replaced++;rowChanged=true;}return s;};
     row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.fullname]=replaceText(row[pidx.fullname]);row[pidx.caption]=replaceText(row[pidx.caption]);
     if(!String(row[pidx.caption]??"").trim()&&String(row[pidx.bio]??"").trim()){row[pidx.caption]=row[pidx.bio];rowChanged=true;}
