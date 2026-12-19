@@ -405,7 +405,7 @@ export default {async fetch(req,env){
   if(p==="/api/admin/profiledata-set-fullname"&&req.method==="POST"){
    const body=await req.json(),target=String(body.handle||"").trim().replace(/^@/,"").toLowerCase(),fullname=String(body.fullname||"").trim();
    if(!target||!fullname)return err("Both handle and fullname are required");
-   const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase();
+   const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase().replace(/\.(?:bsky\.social|bsky\.app)$/i,"");
    const ct=await getTable(env,"Credentials"),pt=await getTable(env,"Profiledata");
    const ci=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle");
    if(ci<0)return err("Credentials must contain BSKY_HANDLE");
