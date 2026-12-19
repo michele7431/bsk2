@@ -802,6 +802,8 @@ def load_account_config(force_refresh=False):
         "link_url":              link_url,
         "link_display_text":     link_display,
         "hashtags_raw":          col("HASHTAGS"),
+        # Explicit per-account import checkbox overrides the global default.
+        "auto_hashtags":          (None if not str(col("AUTO_HASHTAGS") or "").strip() else _parse_bool(col("AUTO_HASHTAGS"), False)),
 		"mega_upload_folder":    setting("MEGA_UPLOAD_FOLDER"),
 		"mega_processed_folder": setting("MEGA_PROCESSED_FOLDER"),
         "row_num":               ACCOUNT_ROW,
@@ -1762,7 +1764,13 @@ def claim_next_hashtag_set():
     """Claim one unused hashtag set; parallel batches receive disjoint rows."""
     global _active_hashtag_set
     _active_hashtag_set = None
-    if not _parse_bool(load_global_settings().get("AUTO_HASHTAGS_FROM_TAB"), False):
+    cfg = _cfg()
+    account_setting = cfg.get("auto_hashtags")
+    global_enabled = _parse_bool(load_global_settings().get("AUTO_HASHTAGS_FROM_TAB"), False)
+    # Imported accounts explicitly set AUTO_HASHTAGS=TRUE. That opt-in must
+    # work even when the legacy global switch is off. Explicit FALSE always
+    # disables it; blank legacy rows continue to follow the global switch.
+    if account_setting is False or (account_setting is None and not global_enabled):
         return None
     values = load_plan_data(get_post_plan_tab_name(), get_link_plan_tab_name()).get("by_tab", {}).get(HASHTAG_TAB, [])
     if not values:
@@ -2077,18 +2085,12 @@ def choose_media_kind():
                             and not x["status"].strip().upper().startswith(CLAIM_PREFIX)
                             for x in load_link_plan())
         if pending_links:
-            cfg = dict(cfg)
-            target_ratio = min(1.0, max(cfg["link_ratio"], cfg.get("auto_link_plan_ratio", 0.20)))
-            if target_ratio > cfg["link_ratio"]:
-                media_total = cfg["image_ratio"] + cfg["video_ratio"]
-                media_share = 1.0 - target_ratio
-                if media_total > 0:
-                    cfg["image_ratio"] = cfg["image_ratio"] / media_total * media_share
-                    cfg["video_ratio"] = cfg["video_ratio"] / media_total * media_share
-                else:
-                    cfg["image_ratio"], cfg["video_ratio"] = media_share, 0.0
-                cfg["link_ratio"] = target_ratio
-            print("Auto LinkPlan enabled; link posts use " + str(round(cfg["link_ratio"] * 100)) + "% of posting cycles while links remain.")
+            # The MEGA workflow runs one posting cycle per account. A random
+            # 20% choice means most newly imported accounts never consume a
+            # LinkPlan row. Prioritize one available LinkPlan URL per account;
+            # each successful post is marked posted by mark_url_posted().
+            print("Pending LinkPlan URL found; prioritizing one LinkPlan post for this account cycle.")
+            return "previewLink"
     video_allowed = (max_v <= 0) or (used < max_v)
 
     kinds   = ["image", "video", "previewLink"]
