@@ -2045,27 +2045,48 @@ def increment_video_count():
     print(f"Video count for today updated: {new_count}/{max_v}")
 
 
+# Smooth weighted round-robin state. Unlike independent random draws, this
+# spreads each configured post type across cycles and honors the exact mix over
+# time (e.g. 90% video / 10% previewLink = nine videos, then one link, repeated).
+_MEDIA_KIND_CURRENT_WEIGHTS = {"image": 0.0, "video": 0.0, "previewLink": 0.0}
+
+
 def choose_media_kind():
-    """Pick image / video / previewLink according to ratios, but never
-    choose 'video' once MAX_VIDEOS_PER_DAY has been reached today."""
+    """Choose post types with a smooth weighted rotation using live Settings."""
     cfg = _cfg()
     max_v = cfg.get("max_videos_per_day", 0)
-    used  = get_video_count_today() if max_v > 0 else 0
+    used = get_video_count_today() if max_v > 0 else 0
     video_allowed = (max_v <= 0) or (used < max_v)
 
-    kinds   = ["image", "video", "previewLink"]
-    weights = [cfg["image_ratio"], cfg["video_ratio"], cfg["link_ratio"]]
+    kinds = ["image", "video", "previewLink"]
+    weights = {
+        "image": max(0.0, float(cfg.get("image_ratio", 0.0))),
+        "video": max(0.0, float(cfg.get("video_ratio", 0.0))) if video_allowed else 0.0,
+        "previewLink": max(0.0, float(cfg.get("link_ratio", 0.0))),
+    }
 
     if not video_allowed:
-        print(f"Video daily limit reached ({used}/{max_v}) — skipping video this cycle, "
-              f"will post image or previewLink instead.")
-        weights = [cfg["image_ratio"], 0.0, cfg["link_ratio"]]
-        total = sum(weights)
-        if total <= 0:
-            return "image"
-        weights = [w / total for w in weights]
+        print(f"Video daily limit reached ({used}/{max_v}) — video is excluded until the daily counter resets.")
 
-    return random.choices(kinds, weights=weights, k=1)[0]
+    total = sum(weights.values())
+    if total <= 0:
+        print("Warning: all configured post-type percentages are zero; defaulting to image.")
+        return "image"
+
+    # Smooth weighted round-robin: each type accumulates its weight, the
+    # highest accumulator wins, then one full cycle's weight is subtracted.
+    # This avoids long random streaks while preserving the configured ratio.
+    for kind in kinds:
+        _MEDIA_KIND_CURRENT_WEIGHTS[kind] += weights[kind]
+    chosen = max(kinds, key=lambda kind: (_MEDIA_KIND_CURRENT_WEIGHTS[kind], -kinds.index(kind)))
+    _MEDIA_KIND_CURRENT_WEIGHTS[chosen] -= total
+
+    print(
+        "Post-type rotation: "
+        + " / ".join(f"{kind} {weights[kind] / total:.0%}" for kind in kinds)
+        + f" — selected {chosen}."
+    )
+    return chosen
 
 
 # ═══════════════════════════════════════════════════════════════════════════
