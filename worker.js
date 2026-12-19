@@ -41,6 +41,9 @@ async function saveTable(env,n,table){
  const previous=await env.SETTINGS.get(keyFor(n));
  if(previous===serialized)return {unchanged:true};
  const names=await getNames(env),isNew=!names.some(x=>x.toLowerCase()===String(n).toLowerCase());
+ // Register new table names first. If a later write is rejected, the dashboard sees an
+ // empty table rather than silently hiding a value that was successfully written.
+ if(isNew){names.push(n);await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));}
  // Mark dirty before publishing the table so a concurrent MEGA->KV snapshot cannot overwrite it.
  await markDirty(env,n);
  try{
@@ -50,7 +53,6 @@ async function saveTable(env,n,table){
   try{await env.SETTINGS.delete(dirtyKeyFor(n));}catch{}
   throw writeError;
  }
- if(isNew){names.push(n);await env.SETTINGS.put(META_KEY,JSON.stringify({version:1,tables:names,updatedAt:new Date().toISOString(),source:"MEGA JSON"}));}
  return {unchanged:false};
 }
 async function ensureTable(env,n){const t=await getTable(env,n);if(!t.headers.length&&!t.rows.length)await saveTable(env,n,{headers:[],rows:[]});}
