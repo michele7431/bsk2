@@ -258,34 +258,31 @@ export default {async fetch(req,env){
     };
     const handleName=splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
     const oldFullName=String(row[pidx.fullname]??"").trim();
-    // Many imported bios introduce the template identity as "Hi, I'm Angie".
-    // Capture that first-name token even when FULLNAME was blank, then replace
-    // it consistently in both BIO and CAPTION with this account's handle label.
+    // Extract a first name from common bio introductions, even if FULLNAME is blank.
     const sourceBio=String(row[pidx.bio]??"");
-    const greetingMatch=sourceBio.match(/(?:hi|hello)\\s*[,!]?\\s*(?:i am|i['’]m)\\s+([a-z][a-z'-]{1,30})/i)
-      ||sourceBio.match(/(?:i am|i['’]m|my name is)\\s+([a-z][a-z'-]{1,30})/i);
+    const greetingMatch=sourceBio.match(/(?:hi|hello)\s*[,!]?\s*(?:i am|i['’]m)\s+([a-z][a-z'-]{1,30})/i)
+      ||sourceBio.match(/(?:i am|i['’]m|my name is)\s+([a-z][a-z'-]{1,30})/i);
     const bioFirstName=greetingMatch?greetingMatch[1]:"";
-    const replaceText=value=>{let s=String(value??""),before=s;
-     const names=[oldFullName,bioFirstName].filter((name,index,list)=>name&&name.toLowerCase()!==handleName.toLowerCase()&&list.findIndex(x=>x.toLowerCase()===name.toLowerCase())===index);
-     for(const name of names){const escaped=name.replace(/[.*+?^$\\{\\}()|[\\]\\\\]/g,"\\\\    const oldFullName=String(row[pidx.fullname]??"").trim();
-    const replaceText=value=>{let s=String(value??""),before=s;
-     if(oldFullName&&oldFullName.toLowerCase()!==handleName.toLowerCase()){
-      let at=s.toLowerCase().indexOf(oldFullName.toLowerCase());
-      while(at>=0){s=s.slice(0,at)+handleName+s.slice(at+oldFullName.length);at=s.toLowerCase().indexOf(oldFullName.toLowerCase(),at+handleName.length);}
+    const replaceName=(source,name)=>{
+     if(!name||name.toLowerCase()===handleName.toLowerCase())return source;
+     let out=source,needle=name.toLowerCase(),at=out.toLowerCase().indexOf(needle);
+     while(at>=0){
+      const before=at?out[at-1]:"",after=out[at+name.length]||"";
+      const leftOk=!/[a-z0-9]/i.test(before),rightOk=!/[a-z0-9]/i.test(after);
+      if(leftOk&&rightOk){out=out.slice(0,at)+handleName+out.slice(at+name.length);at=out.toLowerCase().indexOf(needle,at+handleName.length);}
+      else at=out.toLowerCase().indexOf(needle,at+name.length);
      }
+     return out;
+    };
+    const replaceText=value=>{let s=String(value??""),before=s;
+     s=replaceName(s,oldFullName);s=replaceName(s,bioFirstName);
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
-      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle|name|full_name|fullname|display_name)\}\}?/gi,a.handle);
+      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle|name|full_name|fullname|display_name)\}\}?/gi,handleName);
      s=s.replace(/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/gi,canonicalLink);
      s=s.replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,canonicalLink);
      if(s!==before){replaced++;rowChanged=true;}return s;};
-    row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.caption]=replaceText(row[pidx.caption]);");s=s.replace(new RegExp("(^|[^a-z0-9])"+escaped+"(?=$|[^a-z0-9])","gi"),(match,prefix)=>prefix+handleName);}
-     s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
-      .replace(/\\{\\{?(?:username|bsky_username|bsky_handle|handle|name|full_name|fullname|display_name)\\}\\}?/gi,handleName);
-     s=s.replace(/(?:https?:\\/\\/|www\\.)[^\\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}(?:\\/[^\\s<>"']*)?/gi,canonicalLink);
-     s=s.replace(/\\{\\{?(?:link|url|link_url)\\}\\}?|\\[(?:link|url|link_url)\\]|\\bLINK_URL\\b/gi,canonicalLink);
-     if(s!==before){replaced++;rowChanged=true;}return s;};
     row[pidx.bio]=replaceText(row[pidx.bio]);row[pidx.caption]=replaceText(row[pidx.caption]);
-    if(String(row[pidx.fullname]??"").trim()!==handleName){row[pidx.fullname]=handleName;rowChanged=true;}
+     if(String(row[pidx.fullname]??"").trim()!==handleName){row[pidx.fullname]=handleName;rowChanged=true;}
     if(!String(row[pidx.caption]??"").trim()&&String(row[pidx.bio]??"").trim()){row[pidx.caption]=row[pidx.bio];rowChanged=true;}
     if(rowChanged)rowsUpdated++;
    }
