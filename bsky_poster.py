@@ -2082,39 +2082,71 @@ def increment_video_count():
     print(f"Video count for today updated: {new_count}/{max_v}")
 
 
+# Smooth weighted round-robin state. Unlike independent random draws, this
+# spreads each configured post type across cycles and honors the exact mix over
+# time (e.g. 90% video / 10% previewLink = nine videos, then one link, repeated).
+_MEDIA_KIND_CURRENT_WEIGHTS = {"image": 0.0, "video": 0.0, "previewLink": 0.0}
+_MEDIA_KIND_SCHEDULER_ROW = None
+_MEDIA_KIND_SCHEDULER_SIGNATURE = None
+
+
 def choose_media_kind():
-    """Pick image / video / previewLink according to ratios, but never
-    choose 'video' once MAX_VIDEOS_PER_DAY has been reached today."""
+    """Choose post types with a smooth weighted rotation using live Settings."""
     cfg = _cfg()
     max_v = cfg.get("max_videos_per_day", 0)
-    used  = get_video_count_today() if max_v > 0 else 0
-    if cfg.get("auto_link_plan_enabled", True):
-        pending_links = any(x["status"].strip().lower() != POSTED_STATUS_VALUE
-                            and not x["status"].strip().upper().startswith(CLAIM_PREFIX)
-                            for x in load_link_plan())
-        if pending_links:
-            # The MEGA workflow runs one posting cycle per account. A random
-            # 20% choice means most newly imported accounts never consume a
-            # LinkPlan row. Prioritize one available LinkPlan URL per account;
-            # each successful post is marked posted by mark_url_posted().
-            print("Pending LinkPlan URL found; prioritizing one LinkPlan post for this account cycle.")
-            return "previewLink"
+    used = get_video_count_today() if max_v > 0 else 0
     video_allowed = (max_v <= 0) or (used < max_v)
 
-    kinds   = ["image", "video", "previewLink"]
-    weights = [cfg["image_ratio"], cfg["video_ratio"], cfg["link_ratio"]]
+    kinds = ["image", "video", "previewLink"]
+    weights = {
+        "image": max(0.0, float(cfg.get("image_ratio", 0.0))),
+        "video": max(0.0, float(cfg.get("video_ratio", 0.0))) if video_allowed else 0.0,
+        "previewLink": max(0.0, float(cfg.get("link_ratio", 0.0))),
+    }
 
     if not video_allowed:
-        print(f"Video daily limit reached ({used}/{max_v}) — skipping video this cycle, "
-              f"will post image or previewLink instead.")
-        weights = [cfg["image_ratio"], 0.0, cfg["link_ratio"]]
-        total = sum(weights)
-        if total <= 0:
-            return "image"
-        weights = [w / total for w in weights]
+        print(f"Video daily limit reached ({used}/{max_v}) — video is excluded until the daily counter resets.")
 
-    return random.choices(kinds, weights=weights, k=1)[0]
+    total = sum(weights.values())
+    if total <= 0:
+        print("Warning: all configured post-type percentages are zero; defaulting to image.")
+        return "image"
 
+    # Seed each account's scheduler at its position in the Credentials sheet.
+    # This keeps the configured mix across separate one-cycle account workers,
+    # while subsequent cycles in a long-running worker continue the same
+    # smooth weighted rotation. Reset when live Settings percentages change.
+    global _MEDIA_KIND_SCHEDULER_ROW, _MEDIA_KIND_SCHEDULER_SIGNATURE
+    signature = tuple(weights[kind] for kind in kinds)
+    if (_MEDIA_KIND_SCHEDULER_ROW != ACCOUNT_ROW
+            or _MEDIA_KIND_SCHEDULER_SIGNATURE != signature):
+        for kind in kinds:
+            _MEDIA_KIND_CURRENT_WEIGHTS[kind] = 0.0
+        offset = max(0, int(ACCOUNT_ROW or 0) - 2)
+        for _ in range(offset):
+            for kind in kinds:
+                _MEDIA_KIND_CURRENT_WEIGHTS[kind] += weights[kind]
+            prior = max(kinds, key=lambda kind: (
+                _MEDIA_KIND_CURRENT_WEIGHTS[kind], -kinds.index(kind)
+            ))
+            _MEDIA_KIND_CURRENT_WEIGHTS[prior] -= total
+        _MEDIA_KIND_SCHEDULER_ROW = ACCOUNT_ROW
+        _MEDIA_KIND_SCHEDULER_SIGNATURE = signature
+
+    # Smooth weighted round-robin: each type accumulates its weight, the
+    # highest accumulator wins, then one full cycle's weight is subtracted.
+    # This avoids long random streaks while preserving the configured ratio.
+    for kind in kinds:
+        _MEDIA_KIND_CURRENT_WEIGHTS[kind] += weights[kind]
+    chosen = max(kinds, key=lambda kind: (_MEDIA_KIND_CURRENT_WEIGHTS[kind], -kinds.index(kind)))
+    _MEDIA_KIND_CURRENT_WEIGHTS[chosen] -= total
+
+    print(
+        "Post-type rotation: "
+        + " / ".join(f"{kind} {weights[kind] / total:.0%}" for kind in kinds)
+        + f" — selected {chosen}."
+    )
+    return chosen
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  POST-PLAN SHEET (File Name + Caption + hashtags + Status)
