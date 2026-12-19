@@ -2,7 +2,9 @@ const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GE
 const PREFIX="db:v1:table:";
 const META_KEY="db:v1:meta";
 const DIRTY_PREFIX="db:v1:dirty:";
+const FALLBACK_PREFIX="db:v1:fallback:";
 const dirtyKeyFor=n=>DIRTY_PREFIX+encodeURIComponent(String(n));
+const fallbackKeyFor=n=>FALLBACK_PREFIX+encodeURIComponent(String(n));
 const json=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const err=(m,s=400)=>json({error:m},s);
 function authorized(req,env){const got=req.headers.get("X-API-Key")||(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");return !!env.POSTER_API_KEY&&got===env.POSTER_API_KEY;}
@@ -137,7 +139,15 @@ async function getNames(env){
 }
 async function getTable(env,n){
  if(env.TABLES){
-  const stored=await getDoTable(env,n);
+  let fallback=null;
+  if(env.SETTINGS){try{fallback=await env.SETTINGS.get(fallbackKeyFor(n),"json");}catch{}}
+  let stored;
+  try{stored=await getDoTable(env,n);}catch(e){
+   if(fallback&&fallback.source==="kv-overflow")return {...fallback,_dirtyVersion:fallback.dirtyVersion||null,_fallback:true};
+   throw e;
+  }
+  if(fallback&&fallback.source==="kv-overflow"&&(!stored.exists||Date.parse(fallback.updatedAt||0)>Date.parse(stored.updatedAt||0)))
+   return {headers:fallback.headers||[],rows:fallback.rows||[],_dirtyVersion:fallback.dirtyVersion||null,_fallback:true};
   if(stored.exists)return {headers:stored.headers,rows:stored.rows,_dirtyVersion:stored.dirtyVersion||null};
   if(env.SETTINGS){
    try{
@@ -161,14 +171,25 @@ async function saveTable(env,n,table){
  if(!env.SETTINGS&&!env.TABLES)throw Error("No storage binding is configured");
  const value={headers:Array.isArray(table.headers)?table.headers:[],rows:Array.isArray(table.rows)?table.rows:[]};
  if(env.TABLES){
-  const serialized=JSON.stringify(value),previous=await getDoTable(env,n);
-  if(previous.exists&&JSON.stringify({headers:previous.headers,rows:previous.rows})===serialized)return {unchanged:true};
-  const names=await getNames(env),isNew=!names.some(x=>String(x).toLowerCase()===String(n).toLowerCase());
-  if(isNew)names.push(n);
-  await updateDoRegistry(env,names,{[n]:value.rows.length});
   const version=crypto.randomUUID();
-  const saved=await putDoTable(env,n,value,version);
-  return {...saved,unchanged:false,dirtyVersion:version,storage:"durable-objects-sqlite"};
+  let names=[],isNew=true;
+  try{
+   const previous=await getDoTable(env,n);
+   if(previous.exists&&JSON.stringify({headers:previous.headers,rows:previous.rows})===JSON.stringify(value))return {unchanged:true,storage:"durable-objects-sqlite"};
+   names=await getNames(env);isNew=!names.some(x=>String(x).toLowerCase()===String(n).toLowerCase());
+   if(isNew)names.push(n);
+   await updateDoRegistry(env,names,{[n]:value.rows.length});
+   const saved=await putDoTable(env,n,value,version);
+   if(env.SETTINGS)try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
+   return {...saved,unchanged:false,dirtyVersion:version,storage:"durable-objects-sqlite"};
+  }catch(doError){
+   if(!env.SETTINGS||isNew)throw doError;
+   const fallback={headers:value.headers,rows:value.rows,dirtyVersion:version,updatedAt:new Date().toISOString(),source:"kv-overflow"};
+   const fallbackBytes=new TextEncoder().encode(JSON.stringify(fallback)).byteLength;
+   if(fallbackBytes>25*1024*1024)throw Error("Durable Object write failed and the KV overflow copy exceeds 25 MiB: "+doError.message);
+   await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(fallback));
+   return {unchanged:false,dirtyVersion:version,storage:"kv-overflow",fallback:true,reason:doError.message};
+  }
  }
  const serialized=JSON.stringify(value),bytes=new TextEncoder().encode(serialized).byteLength;
  if(bytes>25*1024*1024)throw Error("Table "+n+" exceeds Cloudflare KV's 25 MiB value limit");
