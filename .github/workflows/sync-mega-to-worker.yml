@@ -1,6 +1,8 @@
 name: Restore MEGA database to dashboard storage
 
 on:
+  schedule:
+    - cron: "15 0 * * *"
   workflow_dispatch:
     inputs:
       state_remote_name:
@@ -27,8 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      STATE_REMOTE: ${{ inputs.state_remote_name }}
-      MEGA_FOLDER: ${{ inputs.mega_folder }}
+      STATE_REMOTE: ${{ inputs.state_remote_name || 'mega1' }}
+      MEGA_FOLDER: ${{ inputs.mega_folder || 'BlueskyPoster' }}
       POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
       RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
       MEGA_DB_PATH: database.json
