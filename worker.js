@@ -223,7 +223,7 @@ export default {async fetch(req,env){
    if(cidx.handle<0)return err("Credentials must contain BSKY_HANDLE");
    const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase();
    const accounts=new Map();for(const r of ct.rows){const raw=String(r[cidx.handle]??"").trim().replace(/^@/,"");const h=norm(raw);if(h)accounts.set(h,{handle:raw,link:"https://bsky.app/profile/"+raw});}
-   const profileFor=new Map();for(const r of pt.rows){const h=norm(r[pidx.handle])||norm(r[pidx.assigned]);if(h&&!profileFor.has(h)){if(!norm(r[pidx.handle]))r[pidx.handle]=String(r[pidx.assigned]??"").trim().replace(/^@/,"");profileFor.set(h,r);}}
+   const profileFor=new Map();for(const r of pt.rows){const assigned=norm(r[pidx.assigned]),handle=norm(r[pidx.handle]);if(assigned&&!profileFor.has(assigned))profileFor.set(assigned,r);}for(const r of pt.rows){const handle=norm(r[pidx.handle]);if(handle&&!profileFor.has(handle))profileFor.set(handle,r);}
    let matched=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0;
    for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
     let row=profileFor.get(h),rowChanged=false;
