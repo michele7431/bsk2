@@ -2049,6 +2049,8 @@ def increment_video_count():
 # spreads each configured post type across cycles and honors the exact mix over
 # time (e.g. 90% video / 10% previewLink = nine videos, then one link, repeated).
 _MEDIA_KIND_CURRENT_WEIGHTS = {"image": 0.0, "video": 0.0, "previewLink": 0.0}
+_MEDIA_KIND_SCHEDULER_ROW = None
+_MEDIA_KIND_SCHEDULER_SIGNATURE = None
 
 
 def choose_media_kind():
@@ -2072,6 +2074,27 @@ def choose_media_kind():
     if total <= 0:
         print("Warning: all configured post-type percentages are zero; defaulting to image.")
         return "image"
+
+    # Seed each account's scheduler at its position in the Credentials sheet.
+    # This keeps the configured mix across separate one-cycle account workers,
+    # while subsequent cycles in a long-running worker continue the same
+    # smooth weighted rotation. Reset when live Settings percentages change.
+    global _MEDIA_KIND_SCHEDULER_ROW, _MEDIA_KIND_SCHEDULER_SIGNATURE
+    signature = tuple(weights[kind] for kind in kinds)
+    if (_MEDIA_KIND_SCHEDULER_ROW != ACCOUNT_ROW
+            or _MEDIA_KIND_SCHEDULER_SIGNATURE != signature):
+        for kind in kinds:
+            _MEDIA_KIND_CURRENT_WEIGHTS[kind] = 0.0
+        offset = max(0, int(ACCOUNT_ROW or 0) - 2)
+        for _ in range(offset):
+            for kind in kinds:
+                _MEDIA_KIND_CURRENT_WEIGHTS[kind] += weights[kind]
+            prior = max(kinds, key=lambda kind: (
+                _MEDIA_KIND_CURRENT_WEIGHTS[kind], -kinds.index(kind)
+            ))
+            _MEDIA_KIND_CURRENT_WEIGHTS[prior] -= total
+        _MEDIA_KIND_SCHEDULER_ROW = ACCOUNT_ROW
+        _MEDIA_KIND_SCHEDULER_SIGNATURE = signature
 
     # Smooth weighted round-robin: each type accumulates its weight, the
     # highest accumulator wins, then one full cycle's weight is subtracted.
