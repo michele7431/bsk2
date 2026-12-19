@@ -113,26 +113,56 @@ export default {async fetch(req,env){
   if(p==="/api/admin/bulk"&&req.method==="POST"){
    const b=await req.json(),name=String(b.table||""),incoming=Array.isArray(b.rows)?b.rows:[],mode=["skip","update","add"].includes(b.duplicateMode)?b.duplicateMode:"skip";
    if(!name||!incoming.length)return err("Choose a table and provide at least one row");
-   const t=await getTable(env,name);
-   // Enforce the imported-account hashtag default server-side, not only in the dashboard UI.
-   const isCredentials=String(name).trim().toLowerCase()==="credentials";
-   let autoHashtagsIndex=-1;
+   const t=await getTable(env,name),isCredentials=name.trim().toLowerCase()==="credentials";
+   const ensureHeader=(table,label)=>{let i=table.headers.findIndex(h=>String(h).trim().toLowerCase()===label.toLowerCase());if(i<0){table.headers.push(label);i=table.headers.length-1;}return i;};
+   const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase();
+   let autoHashtagsIndex=-1,hashtagsIndex=-1,linkUrlIndex=-1,linkTextIndex=-1;
    if(isCredentials){
-    autoHashtagsIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="auto_hashtags");
-    if(autoHashtagsIndex<0){t.headers.push("AUTO_HASHTAGS");autoHashtagsIndex=t.headers.length-1;}
+    autoHashtagsIndex=ensureHeader(t,"AUTO_HASHTAGS");hashtagsIndex=ensureHeader(t,"HASHTAGS");
+    linkUrlIndex=ensureHeader(t,"LINK_URL");linkTextIndex=ensureHeader(t,"LINK_DISPLAY_TEXT");
    }
    const rows=toRows(t),keyName=String(b.key||""),ki=t.headers.findIndex(h=>String(h).trim().toLowerCase()===keyName.toLowerCase());
    if(ki<0)return err("Duplicate-check column not found: "+keyName);
-   const norm=v=>String(v??"").trim().replace(/^@/,"").toLowerCase(),existing=new Map();for(const r of rows){const k=norm(r.data[ki]);if(k&&!existing.has(k))existing.set(k,r);}
+   const existing=new Map();for(const r of rows){const k=norm(r.data[ki]);if(k&&!existing.has(k))existing.set(k,r);}
+   const newHandles=new Set((Array.isArray(b.newHandles)?b.newHandles:[]).map(norm));
+   let linkTable=null,hashTable=null,linkAssigned=0,hashtagAssigned=0,linkCursor=0,hashCursor=0;
+   const findCol=(table,names)=>table.headers.findIndex(h=>names.includes(String(h).trim().toLowerCase()));
+   if(isCredentials&&b.importLinks){linkTable=await getTable(env,"LinkPlan");const ui=findCol(linkTable,["url","link_url"]),si=ensureHeader(linkTable,"Status"),ai=ensureHeader(linkTable,"Assigned To"),di=findCol(linkTable,["link_display_text","display text","link display text","display_text"]);linkTable.__cols={url:ui,status:si,assigned:ai,display:di};}
+   if(isCredentials&&b.importHashtags){hashTable=await getTable(env,"HashTag");const ti=findCol(hashTable,["hashtags","hashtag","tags"]),si=ensureHeader(hashTable,"status"),ai=ensureHeader(hashTable,"Assigned To");hashTable.__cols={tags:ti,status:si,assigned:ai};}
+   const findAvailable=(table,kind,handle,cursor)=>{
+    const c=table.__cols;
+    for(let i=cursor;i<table.rows.length;i++){
+     const row=table.rows[i];const value=row[c[kind]];
+     const status=String(row[c.status]??"").trim().toLowerCase(),assigned=String(row[c.assigned]??"").trim();
+     if(!value||assigned||status==="posted"||status==="used"||status==="uncertain"||status==="assigned"||status.startsWith("claimed_"))continue;
+     return i;
+    }
+    return -1;
+   };
    let added=0,updated=0,skipped=0;
-   for(const raw of incoming){const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
-    if(isCredentials&&autoHashtagsIndex>=0&&!String(row[autoHashtagsIndex]??"").trim())row[autoHashtagsIndex]="TRUE";
+   for(const raw of incoming){
+    const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
     const k=norm(row[ki]);if(!k){skipped++;continue;}const hit=existing.get(k);
     if(hit&&mode==="skip"){skipped++;continue;}
     if(hit&&mode==="update"){for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)hit.data[i]=row[i];updated++;continue;}
+    const isNew=!hit&&(!newHandles.size||newHandles.has(k));
+    if(isCredentials&&isNew){
+     if(b.importHashtags){
+      row[autoHashtagsIndex]="TRUE";
+      const idx=findAvailable(hashTable,"tags",k,hashCursor);
+      if(idx>=0){const c=hashTable.__cols,src=hashTable.rows[idx];row[hashtagsIndex]=String(src[c.tags]??"");src[c.status]="assigned";src[c.assigned]=String(row[ki]??"");hashCursor=idx+1;hashtagAssigned++;}
+     }else if(!String(row[autoHashtagsIndex]??"").trim())row[autoHashtagsIndex]="FALSE";
+     if(b.importLinks){
+      const idx=findAvailable(linkTable,"url",k,linkCursor);
+      if(idx>=0){const c=linkTable.__cols,src=linkTable.rows[idx],url=String(src[c.url]??"").trim();let display=c.display>=0?String(src[c.display]??"").trim():"";if(!display){try{display=new URL(url).hostname.replace(/^www\./i,"");}catch{display=url;}}row[linkUrlIndex]=url;row[linkTextIndex]=display;src[c.status]="assigned";src[c.assigned]=String(row[ki]??"");linkCursor=idx+1;linkAssigned++;}
+     }
+    }
     rows.push({row_num:rows.length+2,data:row});added++;if(!hit)existing.set(k,rows[rows.length-1]);
    }
-   await saveTable(env,name,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({added,updated,skipped,total:incoming.length,megaSync:sync});
+   await saveTable(env,name,{headers:t.headers,rows:rows.map(x=>x.data)});
+   if(linkTable)await saveTable(env,"LinkPlan",{headers:linkTable.headers,rows:linkTable.rows});
+   if(hashTable)await saveTable(env,"HashTag",{headers:hashTable.headers,rows:hashTable.rows});
+   const sync=await dispatchMegaSync(env);return json({added,updated,skipped,total:incoming.length,linkAssigned,hashtagAssigned,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-accounts"&&req.method==="POST"){
    const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
