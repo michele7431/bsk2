@@ -25,7 +25,7 @@ jobs:
       STATE_REMOTE: mega1
       MEGA_FOLDER: BlueskyPoster
       POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
-      RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
+      RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
     steps:
       - uses: actions/checkout@v4
       - name: Install rclone and Python requests
