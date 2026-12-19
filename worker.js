@@ -473,8 +473,10 @@ export default {async fetch(req,env){
       const parts=segment(0);return parts&&parts.join("")===w?parts:[token];
      });
     };
-    const handleName=splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
-    if(a.credentialRow&&String(a.credentialRow[cidx.fullname]??"").trim()!==handleName)a.credentialRow[cidx.fullname]=handleName;
+    const generatedHandleName=splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
+    const savedCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
+    const handleName=savedCredentialName&&norm(savedCredentialName)!==norm(a.handle)?savedCredentialName:generatedHandleName;
+    if(a.credentialRow&&!savedCredentialName)a.credentialRow[cidx.fullname]=handleName;
     const oldFullName=String(row[pidx.fullname]??"").trim();
     // Extract a first name from common bio introductions, even if FULLNAME is blank.
     const sourceBio=String(row[pidx.bio]??"");
