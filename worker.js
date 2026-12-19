@@ -144,7 +144,7 @@ export default {async fetch(req,env){
    if(isProfiledata){const ct=await getTable(env,"Credentials"),chi=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle"),cli=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="link_url");profileHandleIndex=ensureHeader(t,"BSKY_HANDLE");ensureHeader(t,"IMAGE_FILENAME");ensureHeader(t,"BIO");ensureHeader(t,"FULLNAME");profileLinkIndex=ensureHeader(t,"LINK_URL");ensureHeader(t,"CAPTION");ensureHeader(t,"ASSIGNED_TO");ensureHeader(t,"PIN_PREVIEW_STATUS");ensureHeader(t,"PIN_PREVIEW_POST_URI");if(chi>=0&&cli>=0)for(const cr of ct.rows){const ch=norm(cr[chi]);if(ch)credentialMap.set(ch,String(cr[cli]??"").trim());}}
    for(const raw of incoming){
     const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
-    if(isProfiledata){const handle=norm(row[profileHandleIndex]);if(!String(row[profileLinkIndex]??"").trim())row[profileLinkIndex]=credentialMap.get(handle)||"";}
+    if(isProfiledata){const handle=norm(row[profileHandleIndex]),credentialLink=credentialMap.get(handle)||"";if(credentialLink)row[profileLinkIndex]=credentialLink;}
     const k=norm(row[ki]);if(!k){skipped++;continue;}const hit=existing.get(k);
     if(hit&&mode==="skip"){skipped++;continue;}
     if(hit&&mode==="update"){for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)hit.data[i]=row[i];updated++;continue;}
@@ -224,7 +224,7 @@ export default {async fetch(req,env){
    let matched=0,links=0,replaced=0,unmatched=0;
    for(const r of pt.rows){const raw=String(r[pidx.handle]??"").trim().replace(/^@/,""),h=raw.toLowerCase(),account=accounts.get(h);if(!account){unmatched++;continue;}matched++;
     if(pidx.link>=0&&account.link){r[pidx.link]=account.link;links++;}
-    const replaceText=value=>{let s=String(value??""),before=s;s=s.replace(/@(?:username|bsky_username|bsky_handle|handle)\b/gi,"@"+account.handle).replace(/\{(?:username|bsky_username|bsky_handle|handle)\}/gi,account.handle).replace(/\{(?:link|url)\}/gi,account.link);if(s!==before)replaced++;return s;};
+    const replaceText=value=>{let s=String(value??""),before=s;s=s.replace(/@(?:username|bsky_username|bsky_handle|handle)\b/gi,"@"+account.handle).replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,account.handle).replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,account.link);if(s!==before)replaced++;return s;};
     if(pidx.bio>=0)r[pidx.bio]=replaceText(r[pidx.bio]);if(pidx.caption>=0)r[pidx.caption]=replaceText(r[pidx.caption]);if(pidx.assigned>=0&&!String(r[pidx.assigned]??"").trim())r[pidx.assigned]=account.handle;
    }
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});const sync=await dispatchMegaSync(env);
