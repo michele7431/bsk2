@@ -3805,7 +3805,12 @@ def run_profile_setup(client, handle, cfg):
         if cfg["profile_link_enabled"]:
             extras.append(cfg["link_url"])
         if need_desc:
-            updates["description"] = _fit_bio(profile_bio, extras)
+            resolved_bio = _fit_bio(profile_bio, extras)
+            if resolved_bio:
+                updates["description"] = resolved_bio
+            else:
+                print(f"[profile-debug] Profiledata row {entry['row']} has an empty BIO; "
+                      "preserving the account's existing Bluesky description.")
 
         if not updates:
             print("Profile setup: nothing to update.")
