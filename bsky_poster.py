@@ -2542,51 +2542,68 @@ def grapheme_len(s: str) -> int:
 
 
 def build_link_caption_text(caption, tags, fallback_url=None):
-    text = _URL_RE.sub("", caption or "").strip(" \t\r")
-    if fallback_url:
-        text = f"{text}\n{fallback_url}".strip(" \t\r") if text else fallback_url
+    """Build link post text that always fits Bluesky's 300-grapheme ceiling."""
+    text = _URL_RE.sub("", caption or "").strip(" \\t\\r")
+    tags = [str(t).strip().lstrip("#") for t in (tags or []) if str(t).strip().lstrip("#")]
+    url = str(fallback_url or "").strip()
+    base = (f"{text}\\n{url}" if text and url else text or url).strip()
+    limit = MAX_POST_GRAPHEMES - SAFETY_MARGIN
 
-    tb = TextBuilder()
-    if text:
-        tb.text(text)
-    if tags:
-        if text:
-            tb.text("\n\n")
-        for i, tag in enumerate(tags):
-            tb.tag(f"#{tag}", tag)
-            if i < len(tags) - 1:
-                tb.text(" ")
-
-    plain = tb.build_text()
-    if grapheme_len(plain) > MAX_POST_GRAPHEMES - SAFETY_MARGIN:
-        hashtag_block = ("\n\n" + " ".join(f"#{t}" for t in tags)) if tags else ""
-        budget = MAX_POST_GRAPHEMES - SAFETY_MARGIN - grapheme_len(hashtag_block)
-        if budget > 0 and text:
-            lo, hi, best = 0, len(text), ""
-            while lo <= hi:
-                mid = (lo + hi) // 2
-                trial = text[:mid].rstrip()
-                if mid < len(text):
-                    trial += "…"
-                if grapheme_len(trial) <= budget:
-                    best = trial
-                    lo = mid + 1
-                else:
-                    hi = mid - 1
-            text = best
-        else:
-            text = ""
-
+    def assemble(body, tag_list):
         tb = TextBuilder()
-        if text:
-            tb.text(text)
-        if tags:
-            if text:
-                tb.text("\n\n")
-            for i, tag in enumerate(tags):
+        if body:
+            tb.text(body)
+        if tag_list:
+            if body:
+                tb.text("\\n\\n")
+            for i, tag in enumerate(tag_list):
                 tb.tag(f"#{tag}", tag)
-                if i < len(tags) - 1:
+                if i < len(tag_list) - 1:
                     tb.text(" ")
+        return tb
+
+    lo, hi, best_tags = 0, len(tags), []
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if grapheme_len(assemble(base, tags[:mid]).build_text()) <= limit:
+            best_tags = tags[:mid]
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    tb = assemble(base, best_tags)
+    if grapheme_len(tb.build_text()) <= limit:
+        if len(best_tags) < len(tags):
+            print(f"Link caption guard: retained {len(best_tags)}/{len(tags)} hashtags.")
+        return tb
+
+    fixed = url
+    if fixed and grapheme_len(fixed) >= limit:
+        fixed, text = fixed[:limit], ""
+    budget = max(0, limit - grapheme_len(fixed) - (1 if fixed and text else 0))
+    lo, hi, best_caption = 0, len(text), ""
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        trial = text[:mid].rstrip()
+        if mid < len(text) and trial:
+            trial += "…"
+        if grapheme_len(trial) <= budget:
+            best_caption = trial
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    body = (best_caption + ("\\n" + fixed if fixed and best_caption else fixed)).strip()
+    lo, hi, best_tags = 0, len(tags), []
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if grapheme_len(assemble(body, tags[:mid]).build_text()) <= limit:
+            best_tags = tags[:mid]
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    tb = assemble(body, best_tags)
+    if grapheme_len(tb.build_text()) > limit:
+        raise ValueError("Unable to fit link post within Bluesky's 300-grapheme limit.")
+    print(f"Link caption guard: trimmed caption; retained {len(best_tags)}/{len(tags)} hashtags.")
     return tb
 
 
