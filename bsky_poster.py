@@ -3331,32 +3331,30 @@ def _personalize_profile_preview_text(value, handle, link_url):
     if account_link and not re.match(r"(?i)^https?://", account_link):
         account_link = "https://" + account_link.lstrip("/")
 
-    # Replace all web addresses and bare domains, not only {link}/{url}
-    # placeholders. Do not match domains inside @mentions or email addresses.
+    # Replace web addresses and bare domains, but not domains inside @mentions.
     if account_link:
         domain_re = re.compile(
-            r"(?i)(?<![@\\w.-])(?:https?://|www\\.)?"
-            r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}"
-            r"(?::[0-9]{2,5})?(?:/[^\\s<>\\"'\\])}.,!?;:]*)?"
+            r"(?i)(?<![@\w.-])(?:https?://|www\.)?"
+            r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}"
+            r"(?::[0-9]{2,5})?(?:/[^\s<>\"']*)?"
         )
         text = domain_re.sub(account_link, text)
 
     # Replace explicit placeholders and every @username/@handle mention.
     text = re.sub(
-        r"(?i)\\{(?:username|bsky_username|bsky_handle|handle)\\}",
+        r"(?i)\{(?:username|bsky_username|bsky_handle|handle)\}",
         bare_handle, text,
     )
     text = re.sub(
-        r"(?i)\\{(?:link|url)\\}",
+        r"(?i)\{(?:link|url)\}",
         account_link, text,
     )
     if account_handle:
         text = re.sub(
-            r"(?<![\\w.+-])@[A-Za-z0-9][A-Za-z0-9._-]*",
+            r"(?<![\w.+-])@[A-Za-z0-9][A-Za-z0-9._-]*",
             account_handle, text,
         )
     return text.strip()
-
 
 def load_profile_preview_data(handle, cfg):
     """Read the exact Profiledata row for this Bluesky handle.
