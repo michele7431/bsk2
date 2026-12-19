@@ -28,7 +28,7 @@ jobs:
         run: npm install --global wrangler@4
       - name: Start local Worker with SQLite Durable Objects
         run: |
-          wrangler dev --local --ip 127.0.0.1 --port 8787 --var POSTER_API_KEY:test --persist-to .wrangler/test-state > /tmp/wrangler.log 2>&1 &
+          wrangler dev --local --ip 127.0.0.1 --port 8787 --var POSTER_API_KEY:test-key --persist-to .wrangler/test-state > /tmp/wrangler.log 2>&1 &
           echo $! > /tmp/wrangler.pid
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8787/api/health >/tmp/worker-health.json; then
