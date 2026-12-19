@@ -438,7 +438,11 @@ export default {async fetch(req,env){
    const pidx={handle:ensure("BSKY_HANDLE"),image:ensure("IMAGE_FILENAME"),bio:ensure("BIO"),fullname:ensure("FULLNAME"),caption:ensure("CAPTION"),link:ensure("LINK_URL"),assigned:ensure("ASSIGNED_TO"),status:ensure("STATUS")};
    let credentialFullnameIndex=ct.headers.findIndex(x=>String(x).trim().toLowerCase()==="fullname");
    if(credentialFullnameIndex<0){credentialFullnameIndex=ct.headers.length;ct.headers.push("FULLNAME");}
-   const ch=ct.headers.map(x=>String(x).trim().toLowerCase()),cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url"),fullname:credentialFullnameIndex};
+   let credentialSetupStatusIndex=ct.headers.findIndex(x=>String(x).trim().toLowerCase()==="profile_setup_status");
+   if(credentialSetupStatusIndex<0){credentialSetupStatusIndex=ct.headers.length;ct.headers.push("PROFILE_SETUP_STATUS");}
+   let credentialSetupAtIndex=ct.headers.findIndex(x=>String(x).trim().toLowerCase()==="profile_setup_at");
+   if(credentialSetupAtIndex<0){credentialSetupAtIndex=ct.headers.length;ct.headers.push("PROFILE_SETUP_AT");}
+   const ch=ct.headers.map(x=>String(x).trim().toLowerCase()),cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url"),fullname:credentialFullnameIndex,setupStatus:credentialSetupStatusIndex,setupAt:credentialSetupAtIndex};
    if(cidx.handle<0)return err("Credentials must contain BSKY_HANDLE");
    const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase();
    const accounts=new Map();for(const r of ct.rows){const raw=String(r[cidx.handle]??"").trim().replace(/^@/,"");const h=norm(raw);if(h)accounts.set(h,{handle:raw,link:"https://bsky.app/profile/"+raw,credentialRow:r});}
@@ -447,10 +451,24 @@ export default {async fetch(req,env){
    for(const r of pt.rows){const handle=norm(r[pidx.handle]);if(handle&&accounts.has(handle)&&!profileFor.has(handle)){profileFor.set(handle,r);claimedRows.add(r);}}
    for(const r of pt.rows){if(claimedRows.has(r))continue;const assigned=norm(r[pidx.assigned]);if(assigned&&accounts.has(assigned)&&!profileFor.has(assigned)){profileFor.set(assigned,r);claimedRows.add(r);}}
    // FULLNAME is always generated from BSKY_HANDLE; public display names and saved labels are never identity sources.
-   let matched=0,existingRowsMatched=0,unmatchedAccounts=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0,credentialsNamesUpdated=0,namesResolved=0,namesFallback=0;
+   let matched=0,existingRowsMatched=0,unmatchedAccounts=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0,credentialsNamesUpdated=0,namesResolved=0,namesFallback=0,alreadyComplete=0,legacyMarkedComplete=0;
+   const setupNow=new Date().toISOString();
    for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
     let row=profileFor.get(h),rowChanged=false;
     if(row)existingRowsMatched++;else unmatchedAccounts++;
+    const setupState=String(a.credentialRow?.[cidx.setupStatus]??"").trim().toLowerCase();
+    // Completed accounts are immutable during routine sync. If their profile row was removed,
+    // allow the account to be provisioned again rather than leaving it stranded.
+    if(row&&["complete","completed","done"].includes(setupState)){alreadyComplete++;continue;}
+    // One-time migration: rows created by the previous setup flow already have a generated
+    // FULLNAME and assigned status. Mark them complete without rewriting their profile.
+    const legacyProfileStatus=String(row?.[pidx.status]??"").trim().toLowerCase();
+    const legacyCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
+    if(row&&!setupState&&String(row[pidx.fullname]??"").trim()&&
+       (legacyCredentialName||["assigned","complete","completed","template_used"].includes(legacyProfileStatus))){
+     if(a.credentialRow){a.credentialRow[cidx.setupStatus]="complete";a.credentialRow[cidx.setupAt]=setupNow;}
+     legacyMarkedComplete++;continue;
+    }
     const hasData=r=>[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim());
     const takeTemplate=()=>{const template=pt.rows.find(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&hasData(r));if(!template)return null;template[pidx.handle]=a.handle;template[pidx.assigned]=a.handle;template[pidx.status]="assigned";templatesAssigned++;return template;};
     if(row&&!hasData(row)){
@@ -514,12 +532,13 @@ export default {async fetch(req,env){
      if(String(row[pidx.fullname]??"").trim()!==handleName){row[pidx.fullname]=handleName;rowChanged=true;}
     if(!String(row[pidx.caption]??"").trim()&&String(row[pidx.bio]??"").trim()){row[pidx.caption]=row[pidx.bio];rowChanged=true;}
     if(rowChanged)rowsUpdated++;
+    if(a.credentialRow){a.credentialRow[cidx.setupStatus]="complete";if(!String(a.credentialRow[cidx.setupAt]??"").trim())a.credentialRow[cidx.setupAt]=setupNow;}
    }
    const unusedTemplates=pt.rows.filter(r=>!norm(r[pidx.handle])&&!String(r[pidx.assigned]??"").trim()&&[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim())).length;
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});
    await saveTable(env,"Credentials",{headers:ct.headers,rows:ct.rows});
    const sync=await dispatchMegaSync(env);
-   return json({ok:true,matched,existingRowsMatched,unmatchedAccounts,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,credentialsNamesUpdated,namesResolved,namesFallback,unusedTemplates,megaSync:sync});
+   return json({ok:true,matched,existingRowsMatched,unmatchedAccounts,alreadyComplete,legacyMarkedComplete,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,credentialsNamesUpdated,namesResolved,namesFallback,unusedTemplates,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
    const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
