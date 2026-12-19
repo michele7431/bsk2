@@ -256,7 +256,7 @@ export default {async fetch(req,env){
       const parts=segment(0);return parts&&parts.join("")===w?parts:[token];
      });
     };
-    const handleName=splitHandleWords(rawHandle).map(word=>/^\d+$/.test(word)?word:word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ");
+    const handleName=splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
     const oldFullName=String(row[pidx.fullname]??"").trim();
     const replaceText=value=>{let s=String(value??""),before=s;
      if(oldFullName&&oldFullName.toLowerCase()!==handleName.toLowerCase()){
@@ -264,7 +264,7 @@ export default {async fetch(req,env){
       while(at>=0){s=s.slice(0,at)+handleName+s.slice(at+oldFullName.length);at=s.toLowerCase().indexOf(oldFullName.toLowerCase(),at+handleName.length);}
      }
      s=s.replace(/@[a-z0-9][a-z0-9._-]*/gi,"@"+a.handle)
-      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle)\}\}?/gi,a.handle);
+      .replace(/\{\{?(?:username|bsky_username|bsky_handle|handle|name|full_name|fullname|display_name)\}\}?/gi,a.handle);
      s=s.replace(/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![@a-z0-9.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?/gi,canonicalLink);
      s=s.replace(/\{\{?(?:link|url|link_url)\}\}?|\[(?:link|url|link_url)\]|\bLINK_URL\b/gi,canonicalLink);
      if(s!==before){replaced++;rowChanged=true;}return s;};
