@@ -119,6 +119,29 @@ export default {async fetch(req,env){
    }
    await saveTable(env,name,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({added,updated,skipped,total:incoming.length,megaSync:sync});
   }
+  if(p==="/api/admin/bulk-delete-accounts"&&req.method==="POST"){
+   const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
+   if(!requested.length)return err("Select at least one account");
+   if(requested.length>500)return err("Bulk removal is limited to 500 accounts per request");
+   const t=await getTable(env,"Credentials"),rows=toRows(t),selected=new Set(requested);
+   const hi=t.headers.findIndex(x=>String(x).trim().toLowerCase()==="bsky_handle");
+   if(hi<0)return err("Credentials table has no BSKY_HANDLE column",400);
+   const removed=rows.filter(x=>selected.has(Number(x.row_num)));
+   if(!removed.length)return err("No selected account rows were found",404);
+   const handles=new Set(removed.map(x=>String(x.data[hi]||"").trim().replace(/^@/,"").toLowerCase()).filter(Boolean));
+   const kept=rows.filter(x=>!selected.has(Number(x.row_num)));
+   await saveTable(env,"Credentials",{headers:t.headers,rows:kept.map(x=>x.data)});
+   const cleaned={Report:0,PostAnalytics:0};
+   for(const tableName of ["Report","PostAnalytics"]){
+    const rt=await getTable(env,tableName),ri=rt.headers.findIndex(x=>String(x).trim().toLowerCase()==="handle");
+    if(ri<0)continue;
+    const next=rt.rows.filter(row=>!handles.has(String(row[ri]||"").trim().replace(/^@/,"").toLowerCase()));
+    cleaned[tableName]=rt.rows.length-next.length;
+    if(cleaned[tableName])await saveTable(env,tableName,{headers:rt.headers,rows:next});
+   }
+   const sync=await dispatchMegaSync(env);
+   return json({ok:true,deletedAccounts:removed.length,deletedReports:cleaned.Report,deletedPostAnalytics:cleaned.PostAnalytics,megaSync:sync});
+  }
   if(p==="/api/admin/row"&&req.method==="POST"){const b=await req.json(),name=String(b.table||"");if(!name)return err("Missing table name");const t=await getTable(env,name),rows=toRows(t);rows.push({row_num:rows.length+2,data:Array.isArray(b.data)?b.data:[]});await saveTable(env,name,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({row_num:rows[rows.length-1].row_num,megaSync:sync},201);}
   if(p==="/api/admin/row"&&req.method==="PUT"){const b=await req.json(),t=await getTable(env,b.table),rows=toRows(t),hit=rows.find(x=>x.row_num===Number(b.row_num));if(!hit)return err("Row not found",404);hit.data=Array.isArray(b.data)?b.data:[];await saveTable(env,b.table,{headers:t.headers,rows:rows.map(x=>x.data)});const sync=await dispatchMegaSync(env);return json({ok:true,megaSync:sync});}
   if(p==="/api/admin/row"&&req.method==="DELETE"){
