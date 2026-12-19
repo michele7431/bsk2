@@ -95,7 +95,7 @@ export default {async fetch(req,env){
    const count=(n,h)=>{const k=find(n);if(!k)return 0;const t=tables[k],i=t.headers.findIndex(x=>String(x).trim().toLowerCase()===h.toLowerCase());return t.rows.filter(x=>i>=0&&x[i]).length;};
    return json({tables:names.length,tableNames:names,rows,accounts:count("Credentials","BSKY_HANDLE"),posts:count("PostPlan","File Name"),storage:"Cloudflare KV"});
   }
-  if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");const t=await getTable(env,n);return json({headers:t.headers,rows:toRows(t)});}
+  if(p==="/api/admin/table"&&req.method==="GET"){const n=u.searchParams.get("name");if(!n)return err("Missing table name");let t=await getTable(env,n);if(String(n).trim().toLowerCase()==="hashtag"&&!t.headers.length){t={headers:["hashtags","count","likes","seed","status"],rows:t.rows||[]};await saveTable(env,"HashTag",t);}return json({headers:t.headers,rows:toRows(t)});}
   if(p==="/api/admin/setting"&&req.method==="POST"){
    const b=await req.json(),rowNum=Number(b.row_num),value=String(b.value??""),key=String(b.key??"").trim(),t=await getTable(env,"Settings"),rows=toRows(t),row=rows.find(x=>x.row_num===rowNum);
    const ki=t.headers.findIndex(x=>String(x).trim().toLowerCase()==="key"),vi=t.headers.findIndex(x=>String(x).trim().toLowerCase()==="value");
