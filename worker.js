@@ -221,6 +221,8 @@ export default {async fetch(req,env){
    const pidx={handle:ph.indexOf("bsky_handle"),bio:ph.indexOf("bio"),caption:ph.indexOf("caption"),link:ph.indexOf("link_url"),assigned:ph.indexOf("assigned_to")},cidx={handle:ch.indexOf("bsky_handle"),link:ch.indexOf("link_url")};
    if(pidx.handle<0||cidx.handle<0)return err("Profiledata and Credentials must both contain BSKY_HANDLE");
    const accounts=new Map();for(const r of ct.rows){const h=String(r[cidx.handle]??"").trim().replace(/^@/,"").toLowerCase();if(h)accounts.set(h,{handle:String(r[cidx.handle]??"").trim().replace(/^@/,""),link:cidx.link>=0?String(r[cidx.link]??"").trim():""});}
+   const existingProfiles=new Set(pt.rows.map(r=>String(r[pidx.handle]??"").trim().replace(/^@/,"").toLowerCase()).filter(Boolean));let created=0;
+   for(const [h,a] of accounts){if(existingProfiles.has(h))continue;const row=Array(pt.headers.length).fill("");row[pidx.handle]=a.handle;if(pidx.link>=0)row[pidx.link]=a.link;if(pidx.assigned>=0)row[pidx.assigned]=a.handle;pt.rows.push(row);created++;}
    let matched=0,links=0,replaced=0,unmatched=0;
    for(const r of pt.rows){const raw=String(r[pidx.handle]??"").trim().replace(/^@/,""),h=raw.toLowerCase(),account=accounts.get(h);if(!account){unmatched++;continue;}matched++;
     if(pidx.link>=0&&account.link){r[pidx.link]=account.link;links++;}
@@ -228,7 +230,7 @@ export default {async fetch(req,env){
     if(pidx.bio>=0)r[pidx.bio]=replaceText(r[pidx.bio]);if(pidx.caption>=0)r[pidx.caption]=replaceText(r[pidx.caption]);if(pidx.assigned>=0&&!String(r[pidx.assigned]??"").trim())r[pidx.assigned]=account.handle;
    }
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});const sync=await dispatchMegaSync(env);
-   return json({ok:true,matched,linksInherited:links,placeholderFieldsUpdated:replaced,unmatched,megaSync:sync});
+   return json({ok:true,matched,createdProfiles:created,linksInherited:links,placeholderFieldsUpdated:replaced,unmatched,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
    const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
