@@ -1780,11 +1780,19 @@ def claim_next_hashtag_set():
     if tags_col is None or status_col is None:
         print("HashTag tab needs hashtags and status columns; automatic hashtag sets skipped.")
         return None
+    assigned_col = header.get("ASSIGNED TO")
+    current_handle = str(cfg.get("handle") or "").strip().lstrip("@").lower()
+    candidates = []
     for row_num in range(2, len(values) + 1):
         raw = cell(values, row_num, tags_col)
         status = cell(values, row_num, status_col).strip().lower()
+        assigned_to = cell(values, row_num, assigned_col).strip().lstrip("@").lower() if assigned_col is not None else ""
         if not raw or status in ("posted", "used", "uncertain") or status.startswith("claimed_"):
             continue
+        if assigned_to and assigned_to != current_handle:
+            continue
+        candidates.append((0 if assigned_to == current_handle and assigned_to else 1, row_num, raw))
+    for _, row_num, raw in sorted(candidates):
         rng = qrange(HASHTAG_TAB, f"{col_letter(status_col)}{row_num}")
         fresh_values = sheets_get(rng).get("values", [])
         current = str(fresh_values[0][0]).strip().lower() if fresh_values and fresh_values[0] else ""
@@ -1793,10 +1801,10 @@ def claim_next_hashtag_set():
         sheets_update(rng, [[f"{CLAIM_PREFIX}{RUN_TAG}"]])
         tags = parse_sheet_hashtags(raw)
         if not tags:
-            sheets_update(rng, [[""]])
+            sheets_update(rng, [["assigned" if assigned_col is not None and cell(values, row_num, assigned_col).strip() else ""]])
             continue
         _active_hashtag_set = {"row": row_num, "status_col": status_col, "tags": tags}
-        print(f"Claimed HashTag set row {row_num} ({len(tags)} hashtags).")
+        print(f"Claimed HashTag set row {row_num} ({len(tags)} hashtags) for {current_handle or 'unassigned account'}.")
         return _active_hashtag_set
     print("No unused hashtag sets remain in HashTag.")
     return None
@@ -2326,18 +2334,27 @@ def load_link_plan(force_refresh=False):
             "url": url, "caption": caption, "hashtags": hashtags, "status": status,
             "row": excel_row, "status_col": status_idx, "posted_at_col": posted_at_idx,
             "posted_at": cell(values, excel_row, posted_at_idx) if posted_at_idx else "",
+            "assigned_to": cell(values, excel_row, ci("assigned to")) if ci("assigned to") is not None else "",
         })
     return out
 
 
 def pick_next_url():
     plan = load_link_plan()
+    handle = str(_cfg().get("handle") or "").strip().lstrip("@").lower()
+    fallback = None
     for entry in plan:
-        s = entry["status"].lower()
-        if s == POSTED_STATUS_VALUE or s.startswith(CLAIM_PREFIX.lower()):
+        status = entry["status"].strip().lower()
+        assigned = str(entry.get("assigned_to") or "").strip().lstrip("@").lower()
+        if status == POSTED_STATUS_VALUE or status.startswith(CLAIM_PREFIX.lower()):
             continue
-        return entry
-    return None
+        if assigned:
+            if assigned == handle:
+                return entry
+            continue
+        if fallback is None:
+            fallback = entry
+    return fallback
 
 
 def claim_url_row(entry):
@@ -2381,7 +2398,7 @@ def release_url_claim(entry):
     tab_name = get_link_plan_tab_name()
     rng = qrange(tab_name, f"{col_letter(entry['status_col'])}{entry['row']}")
     try:
-        sheets_update(rng, [[""]])
+        sheets_update(rng, [["assigned" if str(entry.get("assigned_to") or "").strip() else ""]])
     except Exception as exc:
         print(f"Warning: could not release claim on LinkPlan row {entry['row']}: {exc}")
 
