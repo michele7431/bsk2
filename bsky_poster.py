@@ -2077,6 +2077,14 @@ def choose_media_kind():
     cfg = _cfg()
     max_v = cfg.get("max_videos_per_day", 0)
     used  = get_video_count_today() if max_v > 0 else 0
+    if cfg.get("auto_link_plan_enabled", True):
+        pending_links = any(x["status"].strip().lower() != POSTED_STATUS_VALUE
+                            and not x["status"].strip().upper().startswith(CLAIM_PREFIX)
+                            for x in load_link_plan())
+        if pending_links:
+            cfg = dict(cfg)
+            cfg["link_ratio"] = max(cfg["link_ratio"], cfg.get("auto_link_plan_ratio", 0.20))
+            print("Auto LinkPlan enabled; link share is at least " + str(round(cfg["link_ratio"] * 100)) + "% while links remain.")
     video_allowed = (max_v <= 0) or (used < max_v)
 
     kinds   = ["image", "video", "previewLink"]
@@ -4048,16 +4056,19 @@ def run_once():
                 )
             except LinkPreviewNotReady as exc:
                 release_url_claim(entry)
+                release_active_hashtag_set()
                 print(f"{exc} Row released — it will be retried on a later cycle.")
                 return
             except Exception as exc:
                 err = str(exc)
                 release_url_claim(entry)
+                release_active_hashtag_set(uncertain=_is_ambiguous_publish_timeout(exc))
                 if "AccountTakedown" in err or "AccountSuspended" in err:
                     raise AccountTakenDownError(f"Account {handle} taken down mid-cycle.") from exc
                 print(f"previewLink post failed for {entry['url']} — claim released: {exc}")
                 raise
 
+            finish_active_hashtag_set("posted")
             mark_url_posted(entry)
             return
 
@@ -4100,6 +4111,7 @@ def run_once():
             # The server may have accepted the request before the response timed out.
             # Keep the Mega claim and persist UNCERTAIN so no worker can retry it blindly.
             try:
+                release_active_hashtag_set(uncertain=True)
                 mark_post_uncertain(original_name, row_num)
             except Exception as status_exc:
                 print(f"WARNING: could not persist UNCERTAIN status: {status_exc}")
@@ -4109,10 +4121,12 @@ def run_once():
                 pass
             print(f"Publish outcome for '{original_name}' is uncertain; Mega claim retained. Reconcile Bluesky before retrying.")
             raise RuntimeError(f"Uncertain Bluesky publish outcome for {original_name}; automatic retry blocked.") from exc
+        release_active_hashtag_set()
         release_claim(claimed_name, original_name, remote_name)
         print(f"Post failed — claim released, file stays in upload folder.")
         raise
 
+    finish_active_hashtag_set("posted")
     mark_posted(original_name, row_num)
     move_file_to_processed(claimed_name, original_name, remote_name)
     if kind == "video":
