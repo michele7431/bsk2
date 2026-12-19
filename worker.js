@@ -1,3 +1,5 @@
+import WordsNinja from "wordsninja";
+const displayNameSplitter = new WordsNinja();
 const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET,POST,PUT,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-API-Key"};
 const PREFIX="db:v1:table:";
 const META_KEY="db:v1:meta";
@@ -444,7 +446,14 @@ export default {async fetch(req,env){
    const profileFor=new Map(),claimedRows=new Set();
    for(const r of pt.rows){const handle=norm(r[pidx.handle]);if(handle&&accounts.has(handle)&&!profileFor.has(handle)){profileFor.set(handle,r);claimedRows.add(r);}}
    for(const r of pt.rows){if(claimedRows.has(r))continue;const assigned=norm(r[pidx.assigned]);if(assigned&&accounts.has(assigned)&&!profileFor.has(assigned)){profileFor.set(assigned,r);claimedRows.add(r);}}
-   let matched=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0;
+   // Resolve real public Bluesky display names first; handle splitting is only a fallback.
+   const profileNames=new Map(),accountList=[...accounts.entries()];
+   for(let offset=0;offset<accountList.length;offset+=25){
+    const batch=accountList.slice(offset,offset+25),url=new URL("https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles");
+    for(const [,account] of batch)url.searchParams.append("actors",account.handle);
+    try{const response=await fetch(url.toString(),{headers:{"Accept":"application/json"}});if(response.ok){const payload=await response.json();for(const profile of payload.profiles||[]){const displayName=String(profile.displayName??"").replace(/[\r\n]+/g," ").trim();if(displayName){const key=norm(profile.handle);if(key)profileNames.set(key,displayName);}}}}catch(error){console.warn("Bluesky display-name lookup failed; using local name splitter:",String(error));}
+   }
+   let matched=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0,credentialsNamesUpdated=0,namesResolved=0,namesFallback=0;
    for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
     let row=profileFor.get(h),rowChanged=false;
     const hasData=r=>[r[pidx.image],r[pidx.bio],r[pidx.fullname],r[pidx.caption]].some(v=>String(v??"").trim());
@@ -473,14 +482,22 @@ export default {async fetch(req,env){
       const parts=segment(0);return parts&&parts.join("")===w?parts:[token];
      });
     };
-    const generatedHandleName=splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
+    // WordsNinja uses a frequency-ranked English dictionary; add name tokens that are uncommon in general text.
+    const nameWords=commonWords.concat(["felicia","bridges","lilliam","morello","elise","alexander","tanweer","tanvir","michele","michell","alexandra","elizabeth","samantha","isabella","gabriella","jasmine","adriana","camila","natalie","nicole","olivia","patricia","rebecca","sophia","stephanie","victoria","anderson","morello","bridges"]);
+    displayNameSplitter.addWords(nameWords);
+    const splitName=displayNameSplitter.splitSentence(rawHandle,{camelCaseSplitter:true,capitalizeFirstLetter:true,joinWords:true}).trim();
+    const generatedHandleName=splitName.includes(" ")?splitName:splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
+    const verifiedDisplayName=profileNames.get(h)||"";
     const savedCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
     const compactHandle=norm(rawHandle).replace(/[^a-z0-9]/g,"");
     const compactSavedName=norm(savedCredentialName).replace(/[^a-z0-9]/g,"");
-    // Keep a saved human-readable name, but discard stale values that contain the handle plus another account/template name.
+    // A real Bluesky displayName wins. Otherwise preserve a valid saved name and repair handle/template leftovers.
     const savedNameIsStale=!!compactHandle&&compactSavedName.startsWith(compactHandle)&&compactSavedName!==compactHandle;
-    const handleName=savedCredentialName&&!savedNameIsStale&&norm(savedCredentialName)!==norm(a.handle)?savedCredentialName:generatedHandleName;
-    if(a.credentialRow&&!savedCredentialName)a.credentialRow[cidx.fullname]=handleName;
+    const savedNameIsHandle=norm(savedCredentialName)===norm(a.handle)||compactSavedName===compactHandle;
+    const handleName=verifiedDisplayName||((savedCredentialName&&!savedNameIsStale&&!savedNameIsHandle)?savedCredentialName:generatedHandleName);
+    if(verifiedDisplayName)namesResolved++;else namesFallback++;
+    const shouldUpdateCredentialName=!!a.credentialRow&&savedCredentialName!==handleName&&(!!verifiedDisplayName||!savedCredentialName||savedNameIsStale||savedNameIsHandle);
+    if(shouldUpdateCredentialName){a.credentialRow[cidx.fullname]=handleName;credentialsNamesUpdated++;}
     const oldFullName=String(row[pidx.fullname]??"").trim();
     // Extract a first name from common bio introductions, even if FULLNAME is blank.
     const sourceBio=String(row[pidx.bio]??"");
@@ -514,7 +531,7 @@ export default {async fetch(req,env){
    await saveTable(env,"Profiledata",{headers:pt.headers,rows:pt.rows});
    await saveTable(env,"Credentials",{headers:ct.headers,rows:ct.rows});
    const sync=await dispatchMegaSync(env);
-   return json({ok:true,matched,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,unusedTemplates,megaSync:sync});
+   return json({ok:true,matched,templatesAssigned,createdProfiles:created,placeholderFieldsUpdated:replaced,linksUpdated:linkUpdated,rowsUpdated,credentialsNamesUpdated,namesResolved,namesFallback,unusedTemplates,megaSync:sync});
   }
   if(p==="/api/admin/bulk-delete-profiledata"&&req.method==="POST"){
    const b=await req.json(),requested=Array.isArray(b.row_nums)?b.row_nums.map(Number).filter(Number.isFinite):[];
