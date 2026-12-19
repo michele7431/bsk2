@@ -179,7 +179,7 @@ CREDENTIALS_HEADER = [
     "ACCOUNT_STATUS", "ACCOUNT_STATUS_AT",
     "ASSIGNED_REPO", "ASSIGNED_STATUS", "ASSIGNED_AT",
     "PROXY_IP", "PROXY_PORT", "PROXY_ASSIGNED_AT",
-    "VIDEO_COUNT_TODAY", "VIDEO_COUNT_DATE",
+    "VIDEO_COUNT_TODAY", "VIDEO_COUNT_DATE", "AUTO_HASHTAGS",
 ]
 
 PROXIES_BASE_HEADER = ["IP", "Port", "ResponseTime(s)", "Status"]
@@ -194,6 +194,7 @@ DEFAULT_SETTINGS = [
     ("HASHTAGS_ENABLED_LINK", "true"),
     # Use the 'hashtags' column of PostPlan / LinkPlan when a row has one
     ("HASHTAGS_FROM_SHEET", "true"),
+    ("AUTO_HASHTAGS_FROM_TAB", "false"),
     ("LINK_ENABLED_IMAGE", "true"),
     ("LINK_ENABLED_VIDEO", "true"),
     ("LINK_PERCENTAGE", "1.0"),
@@ -722,6 +723,8 @@ def load_plan_data(post_plan_tab, link_plan_tab, force=False):
         tabs.append(post_plan_tab)
     if link_plan_tab and link_plan_tab not in tabs:
         tabs.append(link_plan_tab)
+    if "HashTag" not in tabs:
+        tabs.append("HashTag")
 
     by_tab = {}
     if tabs:
@@ -795,6 +798,7 @@ def load_account_config(force_refresh=False):
         "link_url":              link_url,
         "link_display_text":     link_display,
         "hashtags_raw":          col("HASHTAGS"),
+        "auto_hashtags":         _parse_bool(col("AUTO_HASHTAGS"), True),
 		"mega_upload_folder":    setting("MEGA_UPLOAD_FOLDER"),
 		"mega_processed_folder": setting("MEGA_PROCESSED_FOLDER"),
         "row_num":               ACCOUNT_ROW,
@@ -1745,24 +1749,69 @@ def parse_sheet_hashtags(raw):
     return tags
 
 
-def resolve_hashtags(kind, sheet_raw):
-    """Hashtags for one post.
+_pending_hashtag_set = None
 
-    1) If HASHTAGS_FROM_SHEET is on and the PostPlan/LinkPlan row has
-       hashtags -> use those (they win, even if the per-type flag is off).
-    2) Otherwise the account's HASHTAGS / hashtags.txt, subject to the
-       per-type HASHTAGS_ENABLED_* flag."""
+
+def claim_next_hashtag_set():
+    """Claim one unused HashTag row before posting."""
+    global _pending_hashtag_set
+    cfg = _cfg()
+    if not cfg.get("auto_hashtags", True) or not _parse_bool(load_global_settings().get("AUTO_HASHTAGS_FROM_TAB"), False):
+        return []
+    values = load_plan_data(get_post_plan_tab_name(), get_link_plan_tab_name()).get("by_tab", {}).get("HashTag", [])
+    if not values:
+        return []
+    header = hmap(values)
+    tag_col = next((header[k] for k in ("HASHTAGS", "HASHTAG", "TAGS") if k in header), None)
+    status_col = header.get("STATUS")
+    if tag_col is None or status_col is None:
+        print("HashTag table needs hashtags and status columns.")
+        return []
+    for row_no in range(2, len(values) + 1):
+        raw = cell(values, row_no, tag_col)
+        status = str(cell(values, row_no, status_col) or "").strip().lower()
+        if not raw or status in ("posted", "used") or status.startswith(("claimed_", "uncertain")):
+            continue
+        rng = qrange("HashTag", f"{col_letter(status_col)}{row_no}")
+        fresh = sheets_get(rng).get("values", [])
+        current = str(fresh[0][0]).strip().lower() if fresh and fresh[0] else ""
+        if current in ("posted", "used") or current.startswith(("claimed_", "uncertain")):
+            continue
+        sheets_update(rng, [[f"{CLAIM_PREFIX}{RUN_TAG}"]])
+        _pending_hashtag_set = {"row": row_no, "status_col": status_col, "tags": parse_sheet_hashtags(raw)}
+        return _pending_hashtag_set["tags"]
+    return []
+
+
+def finish_hashtag_set(success=True, uncertain=False):
+    global _pending_hashtag_set
+    entry = _pending_hashtag_set
+    _pending_hashtag_set = None
+    if not entry:
+        return
+    status = "posted" if success else (f"UNCERTAIN_{datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')}" if uncertain else "")
+    rng = qrange("HashTag", f"{col_letter(entry['status_col'])}{entry['row']}")
+    try:
+        sheets_update(rng, [[status]])
+    except Exception as exc:
+        print(f"WARNING: could not update HashTag row {entry['row']}: {exc}")
+
+
+def resolve_hashtags(kind, sheet_raw):
+    """Plan hashtags take priority, then optional HashTag sets, then legacy account tags."""
+    global _pending_hashtag_set
+    _pending_hashtag_set = None
     cfg = _cfg()
     if cfg.get("hashtags_from_sheet", True):
         sheet_tags = parse_sheet_hashtags(sheet_raw)
         if sheet_tags:
-            print(f"Using {len(sheet_tags)} hashtag(s) from the sheet row.")
             return sheet_tags
-    flag = {
-        "image": cfg["hashtags_enabled_image"],
-        "video": cfg["hashtags_enabled_video"],
-        "previewLink": cfg["hashtags_enabled_link"],
-    }.get(kind, False)
+    auto_tags = claim_next_hashtag_set()
+    if auto_tags:
+        print(f"Using {len(auto_tags)} hashtag(s) from HashTag.")
+        return auto_tags
+    flag = {"image": cfg["hashtags_enabled_image"], "video": cfg["hashtags_enabled_video"],
+            "previewLink": cfg["hashtags_enabled_link"]}.get(kind, False)
     return get_account_hashtags() if flag else []
 
 
@@ -2196,6 +2245,7 @@ def load_link_plan(force_refresh=False):
     cap_idx      = ci("caption")
     hashtags_idx = ci("hashtags", "hashtag", "tags")
     status_idx   = ci("status")
+    posted_at_idx = ci("posted at", "posted_at")
     if url_idx is None:
         raise RuntimeError(f"'{tab_name}' needs a 'URL' column.")
 
@@ -2210,6 +2260,7 @@ def load_link_plan(force_refresh=False):
         out.append({
             "url": url, "caption": caption, "hashtags": hashtags, "status": status,
             "row": excel_row, "status_col": status_idx,
+            "posted_at_col": posted_at_idx,
         })
     return out
 
@@ -2247,8 +2298,13 @@ def mark_url_posted(entry):
     if entry["status_col"] is None:
         return
     tab_name = get_link_plan_tab_name()
-    rng = qrange(tab_name, f"{col_letter(entry['status_col'])}{entry['row']}")
-    sheets_update(rng, [[POSTED_STATUS_VALUE]])
+    stamp = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    writes = [{"range": qrange(tab_name, f"{col_letter(entry['status_col'])}{entry['row']}"), "values": [[POSTED_STATUS_VALUE]]}]
+    if entry.get("posted_at_col") is not None:
+        writes.append({"range": qrange(tab_name, f"{col_letter(entry['posted_at_col'])}{entry['row']}"), "values": [[stamp]]})
+    sheets_batch_update_values(writes)
+    entry["status"] = POSTED_STATUS_VALUE
+    entry["posted_at"] = stamp
 
 
 def release_url_claim(entry):
@@ -3785,11 +3841,13 @@ def run_once():
                     auto_caption_enabled=cfg["auto_caption_enabled_link"],
                 )
             except LinkPreviewNotReady as exc:
+                finish_hashtag_set(success=False)
                 release_url_claim(entry)
                 print(f"{exc} Row released — it will be retried on a later cycle.")
                 return
             except Exception as exc:
                 err = str(exc)
+                finish_hashtag_set(success=False, uncertain=_is_ambiguous_publish_timeout(exc))
                 release_url_claim(entry)
                 if "AccountTakedown" in err or "AccountSuspended" in err:
                     raise AccountTakenDownError(f"Account {handle} taken down mid-cycle.") from exc
@@ -3797,6 +3855,7 @@ def run_once():
                 raise
 
             mark_url_posted(entry)
+            finish_hashtag_set(success=True)
             return
 
     # ── image/video path (Mega remotes are used in order: mega1, mega2 ...) ──
@@ -3828,9 +3887,11 @@ def run_once():
         caption_to_use = caption  # CAPTION_MODE / CAPTION_ENABLED handled in resolve_body_caption
 
         post_to_bluesky(client, original_name, path, kind, caption_to_use, tags, add_link)
+        finish_hashtag_set(success=True)
 
     except Exception as exc:
         err = str(exc)
+        finish_hashtag_set(success=False, uncertain=_is_ambiguous_publish_timeout(exc))
         if "AccountTakedown" in err or "AccountSuspended" in err:
             release_claim(claimed_name, original_name, remote_name)
             raise AccountTakenDownError(f"Account {handle} taken down mid-cycle.") from exc
