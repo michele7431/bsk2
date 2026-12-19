@@ -223,7 +223,14 @@ export default {async fetch(req,env){
    if(cidx.handle<0)return err("Credentials must contain BSKY_HANDLE");
    const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").toLowerCase();
    const accounts=new Map();for(const r of ct.rows){const raw=String(r[cidx.handle]??"").trim().replace(/^@/,"");const h=norm(raw);if(h)accounts.set(h,{handle:raw,link:"https://bsky.app/profile/"+raw});}
-   const profileFor=new Map();for(const r of pt.rows){const assigned=norm(r[pidx.assigned]),handle=norm(r[pidx.handle]);if(assigned&&!profileFor.has(assigned))profileFor.set(assigned,r);}for(const r of pt.rows){const handle=norm(r[pidx.handle]);if(handle&&!profileFor.has(handle))profileFor.set(handle,r);}
+   // Explicit BSKY_HANDLE wins; ASSIGNED_TO is a fallback, then try the image filename.
+   const profileFor=new Map(),claimedRows=new Set();
+   for(const r of pt.rows){const handle=norm(r[pidx.handle]);if(handle&&accounts.has(handle)&&!profileFor.has(handle)){profileFor.set(handle,r);claimedRows.add(r);}}
+   for(const r of pt.rows){if(claimedRows.has(r))continue;const assigned=norm(r[pidx.assigned]);if(assigned&&accounts.has(assigned)&&!profileFor.has(assigned)){profileFor.set(assigned,r);claimedRows.add(r);}}
+   const filenameKey=v=>String(v??"").toLowerCase().replace(/\\.[a-z0-9]{1,8}$/i,"").replace(/[^a-z0-9]/g,"");
+   const accountAliases=new Map();
+   for(const [h,a] of accounts){const aliases=new Set([filenameKey(h),filenameKey(h.split(".")[0])]);for(const alias of aliases)if(alias.length>=5){if(!accountAliases.has(alias))accountAliases.set(alias,[]);accountAliases.get(alias).push(h);}}
+   for(const r of pt.rows){if(claimedRows.has(r))continue;const file=filenameKey(r[pidx.image]);if(!file)continue;const candidates=new Set();for(const [alias,handles] of accountAliases){if(file.includes(alias))for(const h of handles)candidates.add(h);}if(candidates.size===1){const h=[...candidates][0];if(!profileFor.has(h)){profileFor.set(h,r);claimedRows.add(r);}}}
    let matched=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0;
    for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
     let row=profileFor.get(h),rowChanged=false;
