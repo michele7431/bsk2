@@ -446,13 +446,7 @@ export default {async fetch(req,env){
    const profileFor=new Map(),claimedRows=new Set();
    for(const r of pt.rows){const handle=norm(r[pidx.handle]);if(handle&&accounts.has(handle)&&!profileFor.has(handle)){profileFor.set(handle,r);claimedRows.add(r);}}
    for(const r of pt.rows){if(claimedRows.has(r))continue;const assigned=norm(r[pidx.assigned]);if(assigned&&accounts.has(assigned)&&!profileFor.has(assigned)){profileFor.set(assigned,r);claimedRows.add(r);}}
-   // Resolve real public Bluesky display names first; handle splitting is only a fallback.
-   const profileNames=new Map(),accountList=[...accounts.entries()];
-   for(let offset=0;offset<accountList.length;offset+=25){
-    const batch=accountList.slice(offset,offset+25),url=new URL("https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles");
-    for(const [,account] of batch)url.searchParams.append("actors",account.handle);
-    try{const response=await fetch(url.toString(),{headers:{"Accept":"application/json"}});if(response.ok){const payload=await response.json();for(const profile of payload.profiles||[]){const displayName=String(profile.displayName??"").replace(/[\r\n]+/g," ").trim();if(displayName){const key=norm(profile.handle);if(key)profileNames.set(key,displayName);}}}}catch(error){console.warn("Bluesky display-name lookup failed; using local name splitter:",String(error));}
-   }
+   // FULLNAME is always generated from BSKY_HANDLE; public display names and saved labels are never identity sources.
    let matched=0,existingRowsMatched=0,unmatchedAccounts=0,templatesAssigned=0,created=0,replaced=0,linkUpdated=0,rowsUpdated=0,credentialsNamesUpdated=0,namesResolved=0,namesFallback=0;
    for(const [h,a] of [...accounts].sort((left,right)=>Number(profileFor.has(left[0]))-Number(profileFor.has(right[0])))){
     let row=profileFor.get(h),rowChanged=false;
@@ -488,22 +482,10 @@ export default {async fetch(req,env){
     displayNameSplitter.addWords(nameWords);
     const splitName=displayNameSplitter.splitSentence(rawHandle,{camelCaseSplitter:true,capitalizeFirstLetter:true,joinWords:true}).trim();
     const generatedHandleName=splitName.includes(" ")?splitName:splitHandleWords(rawHandle).filter(word=>!/^[0-9]+$/.test(word)).map(word=>word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ")||rawHandle;
-    const candidateDisplayName=profileNames.get(h)||"";
-    // Reject unrelated public display labels when they do not describe this handle.
-    const generatedTokens=generatedHandleName.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    const candidateTokens=candidateDisplayName.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    const candidateMatchesHandle=generatedTokens.length>0&&candidateTokens.length>0&&candidateTokens.every(token=>generatedTokens.includes(token));
-    const verifiedDisplayName=candidateMatchesHandle?candidateDisplayName.trim():"";
+    const handleName=generatedHandleName;
+    namesFallback++;
     const savedCredentialName=String(a.credentialRow?.[cidx.fullname]??"").trim();
-    const compactHandle=norm(rawHandle).replace(/[^a-z0-9]/g,"");
-    const compactSavedName=norm(savedCredentialName).replace(/[^a-z0-9]/g,"");
-    // A real Bluesky displayName wins. Otherwise preserve a valid saved name and repair handle/template leftovers.
-    const savedNameIsStale=!!compactHandle&&compactSavedName.startsWith(compactHandle)&&compactSavedName!==compactHandle;
-    const savedNameIsHandle=norm(savedCredentialName)===norm(a.handle)||compactSavedName===compactHandle;
-    const handleName=verifiedDisplayName||((savedCredentialName&&!savedNameIsStale&&!savedNameIsHandle)?savedCredentialName:generatedHandleName);
-    if(verifiedDisplayName)namesResolved++;else namesFallback++;
-    const shouldUpdateCredentialName=!!a.credentialRow&&savedCredentialName!==handleName&&(!!verifiedDisplayName||!savedCredentialName||savedNameIsStale||savedNameIsHandle);
-    if(shouldUpdateCredentialName){a.credentialRow[cidx.fullname]=handleName;credentialsNamesUpdated++;}
+    if(a.credentialRow&&savedCredentialName!==handleName){a.credentialRow[cidx.fullname]=handleName;credentialsNamesUpdated++;}
     const oldFullName=String(row[pidx.fullname]??"").trim();
     // Extract a first name from common bio introductions, even if FULLNAME is blank.
     const sourceBio=String(row[pidx.bio]??"");
