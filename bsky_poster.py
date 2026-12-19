@@ -2314,7 +2314,7 @@ def load_link_plan(force_refresh=False):
                 return header[n.upper()]
         return None
 
-    url_idx      = ci("url")
+    url_idx      = ci("url", "link_url")
     cap_idx      = ci("caption")
     hashtags_idx = ci("hashtags", "hashtag", "tags")
     status_idx   = ci("status")
