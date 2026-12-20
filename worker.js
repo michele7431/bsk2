@@ -302,7 +302,7 @@ export default {async fetch(req,env){
   if(p==="/api/admin/bulk"&&req.method==="POST"){
    const b=await req.json(),name=String(b.table||""),incoming=Array.isArray(b.rows)?b.rows:[],mode=["skip","update","add"].includes(b.duplicateMode)?b.duplicateMode:"skip";
    if(!name||!incoming.length)return err("Choose a table and provide at least one row");
-   const t=await getTable(env,name),isCredentials=name.trim().toLowerCase()==="credentials",isProfiledata=name.trim().toLowerCase()==="profiledata";
+   const t=await getTable(env,name),isCredentials=name.trim().toLowerCase()==="credentials",isProfiledata=name.trim().toLowerCase()==="profiledata",isImages=name.trim().toLowerCase()==="images";
    const ensureHeader=(table,label)=>{let i=table.headers.findIndex(h=>String(h).trim().toLowerCase()===label.toLowerCase());if(i<0){table.headers.push(label);i=table.headers.length-1;}return i;};
    const norm=v=>String(v??"").trim().replace(/^@/,"").replace(/^https?:\/\/(?:www\.)?bsky\.app\/profile\//i,"").replace(/\/$/,"").replace(/\.bsky\.social$/i,"").toLowerCase();
    let autoHashtagsIndex=-1,hashtagsIndex=-1,linkUrlIndex=-1,linkTextIndex=-1;
@@ -310,12 +310,15 @@ export default {async fetch(req,env){
     autoHashtagsIndex=ensureHeader(t,"AUTO_HASHTAGS");hashtagsIndex=ensureHeader(t,"HASHTAGS");
     linkUrlIndex=ensureHeader(t,"LINK_URL");linkTextIndex=ensureHeader(t,"LINK_DISPLAY_TEXT");
    }
+   const findCol=(table,names)=>table.headers.findIndex(h=>names.includes(String(h).trim().toLowerCase()));
    const rows=toRows(t),keyName=String(b.key||""),ki=t.headers.findIndex(h=>String(h).trim().toLowerCase()===keyName.toLowerCase());
    if(ki<0)return err("Duplicate-check column not found: "+keyName);
-   const existing=new Map();for(const r of rows){const k=norm(r.data[ki]);if(k&&!existing.has(k))existing.set(k,r);}
+   const folderIndex=isImages?findCol(t,["folder"]):-1;
+   if(isImages&&folderIndex<0)return err("Images import requires a Folder column");
+   const identity=row=>isImages?(norm(row[folderIndex])+"|"+norm(row[ki])):norm(row[ki]);
+   const existing=new Map();for(const r of rows){const k=identity(r.data);if(k&&!existing.has(k))existing.set(k,r);}
    const newHandles=new Set((Array.isArray(b.newHandles)?b.newHandles:[]).map(norm));
    let linkTable=null,hashTable=null,linkAssigned=0,hashtagAssigned=0,linkCursor=0,hashCursor=0;
-   const findCol=(table,names)=>table.headers.findIndex(h=>names.includes(String(h).trim().toLowerCase()));
    if(isCredentials&&b.importLinks){linkTable=await getTable(env,"LinkPlan");const ui=findCol(linkTable,["url","link_url"]),si=ensureHeader(linkTable,"Status"),ai=ensureHeader(linkTable,"Assigned To"),di=findCol(linkTable,["link_display_text","display text","link display text","display_text"]);linkTable.__cols={url:ui,status:si,assigned:ai,display:di};}
    if(isCredentials&&b.importHashtags){hashTable=await getTable(env,"HashTag");const ti=findCol(hashTable,["hashtags","hashtag","tags"]),si=ensureHeader(hashTable,"status"),ai=ensureHeader(hashTable,"Assigned To");hashTable.__cols={tags:ti,status:si,assigned:ai};}
    const findAvailable=(table,kind,handle,cursor)=>{
@@ -333,8 +336,10 @@ export default {async fetch(req,env){
    if(isProfiledata){const ct=await getTable(env,"Credentials"),chi=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle"),cli=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="link_url");profileHandleIndex=ensureHeader(t,"BSKY_HANDLE");ensureHeader(t,"IMAGE_FILENAME");ensureHeader(t,"BIO");ensureHeader(t,"FULLNAME");profileLinkIndex=ensureHeader(t,"LINK_URL");ensureHeader(t,"CAPTION");ensureHeader(t,"ASSIGNED_TO");ensureHeader(t,"PIN_PREVIEW_STATUS");ensureHeader(t,"PIN_PREVIEW_POST_URI");if(chi>=0&&cli>=0)for(const cr of ct.rows){const ch=norm(cr[chi]);if(ch)credentialMap.set(ch,String(cr[cli]??"").trim());}}
    for(const raw of incoming){
     const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
+    if(isImages&&(!norm(row[folderIndex])||!norm(row[ki]))){skipped++;continue;}
     if(isProfiledata){const handle=norm(row[profileHandleIndex]),credentialLink=credentialMap.get(handle)||"",bioIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="bio"),captionIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="caption");if(credentialLink)row[profileLinkIndex]=credentialLink;if(bioIndex>=0&&captionIndex>=0&&!String(row[captionIndex]??"").trim())row[captionIndex]=row[bioIndex]??"";}
-    const k=norm(row[ki]);if(!k){if(isProfiledata&&row.some(v=>String(v??'').trim())){rows.push({row_num:rows.length+2,data:row});added++;continue;}skipped++;continue;}const hit=existing.get(k);
+    const k=identity(row);if(!k||k.endsWith("|")){if(isProfiledata&&row.some(v=>String(v??'').trim())){rows.push({row_num:rows.length+2,data:row});added++;continue;}skipped++;continue;}const hit=existing.get(k);
+    if(hit&&isImages&&mode==="add"){skipped++;continue;}
     if(hit&&mode==="skip"){skipped++;continue;}
     if(hit&&mode==="update"){for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)hit.data[i]=row[i];updated++;continue;}
     const isNew=!hit&&(!newHandles.size||newHandles.has(k));

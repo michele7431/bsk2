@@ -8,6 +8,7 @@ on:
       - "public/**"
       - "bsky_poster.py"
       - "prepare_parallel_batches.py"
+      - "prepare_image_albums.py"
       - "workflow_db.py"
       - "run_mega_posting.py"
       - "poster_migrate.py"
@@ -30,7 +31,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Validate posting workflow Python syntax
-        run: python -m py_compile bsky_poster.py prepare_parallel_batches.py workflow_db.py run_mega_posting.py poster_migrate.py
+        run: python -m py_compile bsky_poster.py prepare_parallel_batches.py prepare_image_albums.py workflow_db.py run_mega_posting.py poster_migrate.py
       - name: Install Worker dependencies
         run: npm install --no-save --package-lock=false wordsninja@2.0.1
       - name: Install Wrangler

@@ -83,12 +83,25 @@ def main():
     # Route rows explicitly assigned during dashboard import to the batch
     # containing that account. Unassigned rows remain evenly distributed.
     batch_handles = []
-    for _, first, last in batches:
-        batch_handles.append({
-            str(cval(creds_rows[rn - 1], "BSKY_HANDLE") or "").strip().lstrip("@").lower()
-            for rn in range(first, last + 1)
-            if rn - 1 < len(creds_rows)
-        })
+    handle_batch = {}
+    cross_batch_duplicates = []
+    for batch_index, (_, first, last) in enumerate(batches):
+        handles = set()
+        for rn in range(first, last + 1):
+            if rn - 1 >= len(creds_rows):
+                continue
+            handle = str(cval(creds_rows[rn - 1], "BSKY_HANDLE") or "").strip().lstrip("@").lower()
+            if not handle:
+                continue
+            previous = handle_batch.get(handle)
+            if previous is not None and previous != batch_index:
+                cross_batch_duplicates.append((handle, previous + 1, batch_index + 1))
+            handle_batch[handle] = batch_index
+            handles.add(handle)
+        batch_handles.append(handles)
+    if cross_batch_duplicates:
+        sample = "; ".join(f"@{h} appears in batches {a} and {b}" for h, a, b in cross_batch_duplicates[:10])
+        raise SystemExit("Duplicate Bluesky handles cannot run in parallel because they share a session and album owner: " + sample)
 
     def allocate_rows(available, assigned_values):
         result = [[] for _ in batches]

@@ -48,7 +48,11 @@ jobs:
       - name: Stop local Worker
         if: always()
         run: if [ -f /tmp/wrangler.pid ]; then kill "$(cat /tmp/wrangler.pid)" || true; fi
+      - name: Compile poster and album allocator
+        run: python -m py_compile bsky_poster.py prepare_image_albums.py prepare_parallel_batches.py run_mega_posting.py workflow_db.py
       - name: Test MEGA parallel merge and posting safeguards
-        run: python test_workflow_db.py
+        run: |
+          python test_workflow_db.py
+          python -m unittest test_image_albums.py -v
       - name: Test legacy storage compatibility
         run: python -m unittest test_d1_storage.py -v
