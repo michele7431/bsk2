@@ -111,14 +111,71 @@ async function renderSettings(){
  if(defaults.some(x=>!existing.has(x[0])))d=await api('/api/admin/table?name=Settings');
  cache.Settings=d;
  const descriptions={
+  IMAGE_RATIO:'Share of posts that are images. Normalized together with VIDEO_RATIO + LINK_RATIO.',
+  VIDEO_RATIO:'Share of posts that are videos.',
+  MAX_IMAGE_MB:'Maximum image file size in MB before compression or resizing.',
+  MAX_THUMB_MB:'Maximum preview/thumbnail image file size in MB.',
+  MAX_VIDEOS_PER_DAY:'Maximum number of video posts allowed per account per day.',
+  MEGA_UPLOAD_FOLDER:'MEGA folder containing source media waiting to be posted.',
+  MEGA_PROCESSED_FOLDER:'MEGA folder where successfully processed media is moved.',
   IMAGES_ROOT_FOLDER:'Root folder containing image albums on MEGA media remotes.',
-  IMAGES_PER_POST:'Number of images to include in each image post. Choose 1 or 2.'
+  IMAGES_PER_POST:'Number of images to include in each image post. Choose 1 or 2.',
+  LINK_RATIO:'Share of all posts allocated to previewLink posts; normalized with IMAGE_RATIO and VIDEO_RATIO.',
+  LINK_ENABLED_IMAGE:'Allow the CTA link to be inserted into image captions.',
+  LINK_ENABLED_VIDEO:'Allow the CTA link to be inserted into video captions.',
+  LINK_PERCENTAGE:'Chance, in percent, that an eligible image or video post gets the CTA link appended.',
+  PREVIEW_FETCH_TIMEOUT:'Maximum time in seconds to wait while fetching link-preview metadata.',
+  LINK_PLAN_SHEET_NAME:'Tab name containing URL, Caption and Status for the LinkPlan.',
+  LINK_STYLE:'Caption source: custom = generated caption, sheet = plan caption, mixed = random mix.',
+  LINK_DISPLAY_TEXT_ONLY:'Show the human-readable link text instead of the full URL where supported.',
+  LINK_ON_NEW_LINE:'Place the CTA link on a new line after the caption.',
+  PROFILE_LINK_ENABLED:'Add the account LINK_URL to the profile bio.',
+  PIN_PREVIEW_ENABLED:'Enable posting and pinning a preview post.',
+  PIN_PREVIEW_MODE:'Choose how the pinned preview content is selected.',
+  PIN_PREVIEW_FOLDER:'MEGA folder containing images used for pinned previews.',
+  LINK_PREVIEW_MODE:'Choose the source/mode used to create link-preview posts.',
+  LINK_PREVIEW_CUSTOM_PERCENTAGE:'Percentage of link-preview posts that use the custom preview folder.',
+  LINK_PREVIEW_CUSTOM_FOLDER:'MEGA folder used for custom link-preview images.',
+  LINK_PREVIEW_WAIT_SECONDS:'Maximum seconds to wait for link-preview metadata.',
+  LINK_PREVIEW_WAIT_INTERVAL:'Interval in seconds between link-preview metadata checks.',
+  LINK_PREVIEW_ON_TIMEOUT:'Action to take when link-preview metadata fetching times out.',
+  PIN_PREVIEW_OG_RETRIES:'Number of retries when fetching Open Graph preview metadata.',
+  AUTO_LINK_PLAN_ENABLED:'Automatically select available rows from LinkPlan.',
+  AUTO_LINK_PLAN_RATIO:'Target share of posts that should use automatically selected LinkPlan rows.',
+  HASHTAGS_ENABLED_IMAGE:'Append hashtags on image posts.',
+  HASHTAGS_ENABLED_VIDEO:'Append hashtags on video posts.',
+  HASHTAGS_ENABLED_LINK:'Append hashtags on previewLink posts.',
+  HASHTAGS_FROM_SHEET:'Choose hashtag sets from the Hashtag tab instead of relying only on account text.',
+  CAPTION_ENABLED:'When off, image and video posts are sent with no body caption text.',
+  AUTO_CAPTION_ENABLED_LINK:'If a LinkPlan row has no caption, generate one from the page title and description.',
+  CAPTION_MODE:'Caption source mode: custom, sheet, or mixed.',
+  CAPTION_SHEET_PERCENTAGE:'In mixed mode, the chance in percent that a post uses the sheet caption.',
+  CAPTION_FALLBACK_TO_CUSTOM:'If the sheet caption is empty, use a generated/custom caption instead of posting without one.',
+  AUTO_HASHTAGS_FROM_TAB:'Automatically select hashtag sets from the Hashtag tab when available.',
+  ENABLE_REPORT:'Enable periodic follower and engagement reporting to the Report tab.',
+  REPORT_TIMES_PER_DAY:'How many times per 24 hours a report row may be appended.',
+  TOP_POSTS_COUNT:'How many top posts to summarize in each report row.',
+  TOP_POSTS_WITHIN:'Look at the last N posts when selecting top posts.',
+  POST_PLAN_SHEET_NAME:'Tab name containing File Name, Caption and Status for planned media.',
+  LOOP_INTERVAL_SECONDS:'Seconds to wait between posting cycles.',
+  MAX_ACCOUNTS_PER_RUN:'Maximum number of accounts processed in one workflow run.',
+  USE_PROXY:'Use configured proxies for account requests.',
+  PROXY_REQUIRED:'Stop processing an account if a working proxy is not available.',
+  PROXY_CHECK_TIMEOUT_SECONDS:'Maximum time in seconds to wait while checking a proxy.',
+  PROFILE_SETUP_ENABLED:'Master switch for profile setup.',
+  PROFILE_COVER_ENABLED:'Also set the same profile image as the account cover.',
+  PROFILE_FORCE_SETUP:'Force profile setup even when the account appears to be already configured.',
+  PROFILE_MATCH_BY_FULLNAME:'Match profile data using the account full name.',
+  PROFILE_PRONOUNS_ENABLED:'Add pronouns to the account profile.',
+  PROFILE_PRONOUNS:'Pronoun text to apply to profiles.',
+  PROFILE_IMAGES_FOLDER:'MEGA folder containing profile images.',
+  PROFILEDATA_SHEET_NAME:'Tab name containing profile setup data.'
  };
  const groups={};
  d.rows.forEach(r=>{const k=String((r.data||[])[keyIndex]||'');(groups[settingGroup(k)]??=[]).push(r)});
- $('content').innerHTML='<section class="panel"><div class="panelhead"><div><h2>Settings control center</h2><div class="muted">Changes save automatically when you switch a toggle or leave a value field. No separate Save button.</div></div><input id="settingSearch" placeholder="Find a setting…" aria-label="Search settings"></div><div id="settingsList">'+Object.entries(groups).map(([g,list])=>'<div style="margin:16px 0"><h3 style="font-size:13px;margin:0 0 8px">'+esc(g)+'</h3><div class="setting-list">'+list.map(r=>{const k=String(r.data[keyIndex]||''),v=String(r.data[valueIndex>=0?valueIndex:1]??''),bool=/^(true|false|yes|no|on|off)$/i.test(v),note=String(r.data[2]||descriptions[k]||'');const control=k==='IMAGES_PER_POST'?'<select data-setting-value="'+r.row_num+'" aria-label="'+esc(k)+' value"><option value="1"'+(v==='1'?' selected':'')+'>1 image</option><option value="2"'+(v==='2'?' selected':'')+'>2 images</option></select>':bool?'<button class="toggle" data-toggle-setting="'+r.row_num+'" data-value="'+esc(v)+'" aria-pressed="'+(/^true|yes|on$/i.test(v))+'">'+(/^true|yes|on$/i.test(v)?'On':'Off')+'</button>':'<input data-setting-value="'+r.row_num+'" value="'+esc(v)+'" aria-label="'+esc(k)+' value">';return '<div class="setting-row" data-setting-row data-key="'+esc(k.toLowerCase())+'"><div><div class="setting-key">'+esc(k)+'</div></div><div class="setting-value">'+control+'</div><div class="setting-note">'+esc(note)+'</div></div>'}).join('')+'</div></div>').join('')+'</div></section>'
+ $('content').innerHTML='<section class="panel"><div class="panelhead"><div><h2>Settings control center</h2><div class="muted">Changes save automatically when you switch a toggle or leave a value field. No separate Save button.</div></div><input id="settingSearch" placeholder="Find a setting…" aria-label="Search settings"></div><div id="settingsList">'+Object.entries(groups).map(([g,list])=>'<div style="margin:16px 0"><h3 style="font-size:13px;margin:0 0 8px">'+esc(g)+'</h3><div class="setting-list">'+list.map(r=>{const k=String(r.data[keyIndex]||''),v=String(r.data[valueIndex>=0?valueIndex:1]??''),bool=/^(true|false|yes|no|on|off)$/i.test(v),descriptionIndex=d.headers.findIndex(x=>String(x).trim().toLowerCase()==='description'),note=String(descriptions[k]||r.data[descriptionIndex>=0?descriptionIndex:2]||'');const control=k==='IMAGES_PER_POST'?'<select data-setting-value="'+r.row_num+'" aria-label="'+esc(k)+' value"><option value="1"'+(v==='1'?' selected':'')+'>1 image</option><option value="2"'+(v==='2'?' selected':'')+'>2 images</option></select>':bool?'<button class="toggle" data-toggle-setting="'+r.row_num+'" data-value="'+esc(v)+'" aria-pressed="'+(/^true|yes|on$/i.test(v))+'">'+(/^true|yes|on$/i.test(v)?'On':'Off')+'</button>':'<input data-setting-value="'+r.row_num+'" value="'+esc(v)+'" aria-label="'+esc(k)+' value">';return '<div class="setting-row" data-setting-row data-key="'+esc(k.toLowerCase())+'"><div><div class="setting-key">'+esc(k)+'</div></div><div class="setting-value">'+control+'</div><div class="setting-note">'+esc(note)+'</div></div>'}).join('')+'</div></div>').join('')+'</div></section>'
 }
-async function saveSetting(rowNum,value){const d=cache.Settings,row=d.rows.find(x=>x.row_num===rowNum);if(!row)throw Error('Setting row not found; refresh and try again');const data=[...row.data],key=String(data[0]||'');const result=await api('/api/admin/setting','POST',{row_num:rowNum,key,value});data[1]=value;row.data=data;toast(result.queued?'Saved · MEGA sync queued':'Setting saved')}
+async function saveSetting(rowNum,value){const d=cache.Settings,row=d.rows.find(x=>x.row_num===rowNum);if(!row)throw Error('Setting row not found; refresh and try again');const keyIndex=d.headers.findIndex(x=>String(x).trim().toLowerCase()==='key'),valueIndex=d.headers.findIndex(x=>String(x).trim().toLowerCase()==='value'),data=[...row.data],key=String(data[keyIndex>=0?keyIndex:0]||'');const result=await api('/api/admin/setting','POST',{row_num:rowNum,key,value});data[valueIndex>=0?valueIndex:1]=value;row.data=data;toast(result.queued?'Saved · MEGA sync queued':'Setting saved')}
 function bulkPanel(name){const d=cache[name],headers=d.headers||[],keys={Credentials:'BSKY_HANDLE',Profiledata:'BSKY_HANDLE',PostPlan:'File Name',LinkPlan:'URL',HashTag:'hashtags',Images:'File Name'},key=keys[name];if(!key)return '';return '<section class="panel bulk-panel"><div class="panelhead"><div><h2>Bulk add '+esc(name)+'</h2><div class="muted">Paste directly from Excel / Google Sheets, or drop a CSV or TSV file. Existing rows are protected by duplicate checking.</div></div><span class="badge">Fast import</span></div><div class="dropzone" id="bulkDrop" role="button" tabindex="0" aria-label="Choose or drop a CSV or TSV file"><strong>Drop CSV / TSV here</strong><div class="muted">or click to choose a file · paste rows below</div></div><input type="file" id="bulkFile" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" hidden><textarea id="bulkText" spellcheck="false" aria-label="Paste rows for bulk import" placeholder="Paste rows here. Include a header row to map columns automatically.\n'+esc(headers.join('\t'))+'"></textarea><div class="bulk-meta"><label for="bulkDuplicate">When a '+esc(key)+' already exists</label><select id="bulkDuplicate"><option value="skip">Skip duplicate (safest)</option><option value="update">Update non-empty fields</option><option value="add">Add another row</option></select><span class="muted" id="bulkSummary" aria-live="polite">No rows ready yet.</span>'+(name==='Credentials'?'<label class="muted"><input type="checkbox" id="bulkAutoLinks" checked> Import one available LinkPlan URL and display text into each new account</label><label class="muted"><input type="checkbox" id="bulkAutoHashtags" checked> Import one unique Hashtag set into each new account\'s HASHTAGS field</label>':'')+'<button class="primary" id="bulkRun" data-bulk-run="'+esc(name)+'" disabled>Import rows</button></div><div id="bulkPreview" class="bulk-preview hidden"></div></section>'}
 function parseBulkText(text){const delim=(text.split(/\r?\n/).find(x=>x.trim())||'').includes('\t')?'\t':',',out=[];let row=[],v='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'&&text[i+1]==='"'){v+='"';i++}else if(c==='"')q=false;else v+=c}else if(c==='"'&&!v)q=true;else if(c===delim){row.push(v);v=''}else if(c==='\n'){row.push(v.replace(/\r$/,''));out.push(row);row=[];v=''}else v+=c}row.push(v.replace(/\r$/,''));out.push(row);return {rows:out.map(r=>r.map(x=>x.trim())).filter(r=>r.some(Boolean)),openQuote:q}}
 function analyzeBulk(name){const t=cache[name],key={Credentials:'BSKY_HANDLE',Profiledata:'BSKY_HANDLE',PostPlan:'File Name',LinkPlan:'URL',HashTag:'hashtags',Images:'File Name'}[name],ki=t.headers.findIndex(h=>norm(h)===norm(key)),parsed=parseBulkText($('bulkText').value.replace(/^\uFEFF/,'')),raw=parsed.rows,mode=$('bulkDuplicate').value;let map=t.headers.map((_,i)=>i),header=false,unknown=[];if(raw.length){const candidate=raw[0].map(h=>t.headers.findIndex(x=>norm(x)===norm(h)||(name==='Profiledata'&&norm(h)==='mage_filename'&&norm(x)==='image_filename')));if(candidate.includes(ki)||raw[0].every((h,i)=>!h||candidate[i]>=0)){header=true;map=candidate;unknown=raw[0].filter((h,i)=>h&&candidate[i]<0);if(name==='Credentials')unknown=unknown.filter(h=>!['image_filename','bio','fullname','link_url'].includes(norm(h)));raw.shift()}}const folderIx=name==='Images'?t.headers.findIndex(h=>norm(h)==='folder'):-1;const identity=row=>name==='Images'?(String(row[folderIx]||'').trim().replace(/^\/+|\/+$/g,'').toLowerCase()+'|'+String(row[ki]||'').trim().toLowerCase()):String(row[ki]||'').trim().replace(/^@/,'').toLowerCase();const existing=new Map();for(const r of t.rows){const k=identity(r.data);if(k&&!existing.has(k))existing.set(k,'existing')}const add=[],update=[],skipped=[];let missing=0,extra=0;for(const r of raw){const row=t.headers.map(()=> '');r.forEach((v,i)=>{const c=map[i];if(c>=0&&c<row.length)row[c]=v;else if(v)extra++});if(name==='Credentials')row[ki]=row[ki].replace(/^@/,'');const k=identity(row);if(!k||k.endsWith('|')||(name==='Images'&&!String(row[folderIx]||'').trim())){if(name==='Profiledata'&&row.some(v=>String(v||'').trim())){add.push(row);continue}missing++;continue}const hit=existing.get(k);if(hit&&name==='Images'&&mode==='add')skipped.push(k);else if(!hit||mode==='add'){add.push(row);if(!hit)existing.set(k,'new')}else if(mode==='skip')skipped.push(k);else update.push(row)}return {add,update,skipped,missing,extra,unknown,header,openQuote:parsed.openQuote,key}}
