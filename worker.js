@@ -310,6 +310,7 @@ export default {async fetch(req,env){
     autoHashtagsIndex=ensureHeader(t,"AUTO_HASHTAGS");hashtagsIndex=ensureHeader(t,"HASHTAGS");
     linkUrlIndex=ensureHeader(t,"LINK_URL");linkTextIndex=ensureHeader(t,"LINK_DISPLAY_TEXT");
    }
+   const findCol=(table,names)=>table.headers.findIndex(h=>names.includes(String(h).trim().toLowerCase()));
    const rows=toRows(t),keyName=String(b.key||""),ki=t.headers.findIndex(h=>String(h).trim().toLowerCase()===keyName.toLowerCase());
    if(ki<0)return err("Duplicate-check column not found: "+keyName);
    const folderIndex=isImages?findCol(t,["folder"]):-1;
@@ -318,7 +319,6 @@ export default {async fetch(req,env){
    const existing=new Map();for(const r of rows){const k=identity(r.data);if(k&&!existing.has(k))existing.set(k,r);}
    const newHandles=new Set((Array.isArray(b.newHandles)?b.newHandles:[]).map(norm));
    let linkTable=null,hashTable=null,linkAssigned=0,hashtagAssigned=0,linkCursor=0,hashCursor=0;
-   const findCol=(table,names)=>table.headers.findIndex(h=>names.includes(String(h).trim().toLowerCase()));
    if(isCredentials&&b.importLinks){linkTable=await getTable(env,"LinkPlan");const ui=findCol(linkTable,["url","link_url"]),si=ensureHeader(linkTable,"Status"),ai=ensureHeader(linkTable,"Assigned To"),di=findCol(linkTable,["link_display_text","display text","link display text","display_text"]);linkTable.__cols={url:ui,status:si,assigned:ai,display:di};}
    if(isCredentials&&b.importHashtags){hashTable=await getTable(env,"HashTag");const ti=findCol(hashTable,["hashtags","hashtag","tags"]),si=ensureHeader(hashTable,"status"),ai=ensureHeader(hashTable,"Assigned To");hashTable.__cols={tags:ti,status:si,assigned:ai};}
    const findAvailable=(table,kind,handle,cursor)=>{
