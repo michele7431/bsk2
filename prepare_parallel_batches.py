@@ -83,8 +83,8 @@ def main():
     # Route rows explicitly assigned during dashboard import to the batch
     # containing that account. Unassigned rows remain evenly distributed.
     batch_handles = []
-    handle_batch = {}
-    cross_batch_duplicates = []
+    first_row_for_handle = {}
+    duplicate_rows_by_batch = [[] for _ in batches]
     for batch_index, (_, first, last) in enumerate(batches):
         handles = set()
         for rn in range(first, last + 1):
@@ -93,15 +93,12 @@ def main():
             handle = str(cval(creds_rows[rn - 1], "BSKY_HANDLE") or "").strip().lstrip("@").lower()
             if not handle:
                 continue
-            previous = handle_batch.get(handle)
-            if previous is not None and previous != batch_index:
-                cross_batch_duplicates.append((handle, previous + 1, batch_index + 1))
-            handle_batch[handle] = batch_index
+            if handle in first_row_for_handle:
+                duplicate_rows_by_batch[batch_index].append((rn, handle, first_row_for_handle[handle]))
+            else:
+                first_row_for_handle[handle] = rn
             handles.add(handle)
         batch_handles.append(handles)
-    if cross_batch_duplicates:
-        sample = "; ".join(f"@{h} appears in batches {a} and {b}" for h, a, b in cross_batch_duplicates[:10])
-        raise SystemExit("Duplicate Bluesky handles cannot run in parallel because they share a session and album owner: " + sample)
 
     def allocate_rows(available, assigned_values):
         result = [[] for _ in batches]
@@ -203,6 +200,21 @@ def main():
                         row.append("")
                     row[status_idx] = "CLAIMED_RESERVED"
 
+        # A repeated handle must never be processed by two isolated runners.
+        # Keep its first selected row; mark later duplicate rows as run-local skips.
+        if duplicate_rows_by_batch[i]:
+            ct = snapshot["tables"][creds_key]
+            ch = [str(x).strip().casefold() for x in ct.get("headers", [])]
+            if "account_status" not in ch:
+                ct.setdefault("headers", []).append("ACCOUNT_STATUS")
+                ch.append("account_status")
+            status_idx = ch.index("account_status")
+            for duplicate_row, duplicate_handle, original_row in duplicate_rows_by_batch[i]:
+                target = ct["rows"][duplicate_row - 1]
+                while len(target) <= status_idx:
+                    target.append("")
+                target[status_idx] = f"Duplicate handle row; skipped (same as Credentials row {original_row})"
+                print(f"Marked duplicate @{duplicate_handle} at Credentials row {duplicate_row}; first occurrence is row {original_row}.")
         folder = output_root / f"batch-input-{batch_id}"
         folder.mkdir(parents=True, exist_ok=True)
         write(folder / "database.json", snapshot)
