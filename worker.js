@@ -339,6 +339,7 @@ export default {async fetch(req,env){
     if(isImages&&(!norm(row[folderIndex])||!norm(row[ki]))){skipped++;continue;}
     if(isProfiledata){const handle=norm(row[profileHandleIndex]),credentialLink=credentialMap.get(handle)||"",bioIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="bio"),captionIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="caption");if(credentialLink)row[profileLinkIndex]=credentialLink;if(bioIndex>=0&&captionIndex>=0&&!String(row[captionIndex]??"").trim())row[captionIndex]=row[bioIndex]??"";}
     const k=identity(row);if(!k||k.endsWith("|")){if(isProfiledata&&row.some(v=>String(v??'').trim())){rows.push({row_num:rows.length+2,data:row});added++;continue;}skipped++;continue;}const hit=existing.get(k);
+    if(hit&&isImages&&mode==="add"){skipped++;continue;}
     if(hit&&mode==="skip"){skipped++;continue;}
     if(hit&&mode==="update"){for(let i=0;i<row.length;i++)if(i!==ki&&row[i]!==""&&row[i]!==null&&row[i]!==undefined)hit.data[i]=row[i];updated++;continue;}
     const isNew=!hit&&(!newHandles.size||newHandles.has(k));
