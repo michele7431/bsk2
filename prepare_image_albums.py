@@ -6,6 +6,7 @@ created. It is deliberately not run inside account workers: that prevents two
 parallel batches from independently assigning the same album.
 """
 import json
+import os
 from pathlib import Path
 
 DB = Path("database.json")
@@ -35,7 +36,7 @@ def main():
     if "folder" not in ih or "assigned to" not in ih or "status" not in ih:
         raise SystemExit("Images table requires Folder, Assigned To and Status columns.")
 
-    start_row = max(1, int(__import__("os").environ.get("START_ROW", "1")))
+    start_row = max(1, int(os.environ.get("START_ROW", "1")))
     batch_size = max(1, min(10, int(__import__("os").environ.get("BATCH_SIZE", "10"))))
     batch_count = max(1, int(__import__("os").environ.get("BATCH_COUNT", "19")))
     end_row = min(len(creds["rows"]), int(__import__("os").environ.get("END_ROW", str(start_row + batch_size * batch_count - 1))))
