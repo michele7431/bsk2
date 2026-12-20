@@ -190,6 +190,8 @@ PROXY_TRACKING_COLUMNS = ["Status", "ASSIGNED_TO", "ASSIGNED_AT", "LAST_CHECKED"
 
 DEFAULT_SETTINGS = [
     ("IMAGE_RATIO", "0.60"),
+    ("IMAGES_ROOT_FOLDER", "images"),
+    ("IMAGES_PER_POST", "1"),
     ("VIDEO_RATIO", "0.40"),
     ("LINK_RATIO", "0.0"),
     ("AUTO_LINK_PLAN_ENABLED", "true"),
@@ -729,6 +731,8 @@ def load_plan_data(post_plan_tab, link_plan_tab, force=False):
         tabs.append(link_plan_tab)
     if HASHTAG_TAB not in tabs:
         tabs.append(HASHTAG_TAB)
+    if "Images" not in tabs:
+        tabs.append("Images")
 
     by_tab = {}
     if tabs:
@@ -809,6 +813,8 @@ def load_account_config(force_refresh=False):
         "row_num":               ACCOUNT_ROW,
 
         "image_ratio":              image_ratio,
+        "images_root_folder":       (setting("IMAGES_ROOT_FOLDER") or "images").strip().strip("/"),
+        "images_per_post":          min(4, max(1, _parse_int(setting("IMAGES_PER_POST"), 1))),
         "video_ratio":              video_ratio,
         "link_ratio":               link_ratio,
         "auto_link_plan_enabled":    _parse_bool(setting("AUTO_LINK_PLAN_ENABLED"), True),
@@ -2938,7 +2944,7 @@ def _fetch_from_remote(remote, kinds, plan):
     return None
 
 
-def fetch_media_across_remotes(preferred_kind, plan):
+def fetch_media_across_remotes(preferred_kind, plan, allow_fallback=True):
     """Walk the Mega remotes in order (mega1, mega2, ...). On each remote try
     the preferred kind, then the other kind. Only when a remote is completely
     used up does the search continue on the next remote.
@@ -2950,11 +2956,134 @@ def fetch_media_across_remotes(preferred_kind, plan):
     for idx, remote in enumerate(remotes):
         if idx > 0:
             print(f"Earlier Mega remote(s) exhausted — trying '{remote}'.")
-        got = _fetch_from_remote(remote, [preferred_kind, fallback], plan)
+        got = _fetch_from_remote(remote, [preferred_kind, fallback] if allow_fallback else [preferred_kind], plan)
         if got:
             return got
         print(f"[{remote}] nothing left to post on this Mega account.")
     return None, None, None, None, None, None
+
+
+
+
+def _normalized_handle(value):
+    return str(value or "").strip().lstrip("@").split(".")[0].casefold()
+
+
+def fetch_album_images_across_remotes():
+    """Claim up to IMAGES_PER_POST files from the album assigned to this handle."""
+    cfg = _cfg()
+    values = load_plan_data(get_post_plan_tab_name(), get_link_plan_tab_name()).get("by_tab", {}).get("Images", [])
+    if len(values) < 2:
+        return []
+    header = hmap(values)
+    def ci(*names):
+        for name in names:
+            if name.upper() in header:
+                return header[name.upper()]
+        return None
+    file_col, caption_col = ci("File Name", "filename"), ci("Caption")
+    folder_col, tags_col = ci("Folder"), ci("Hashtags", "Tags")
+    status_col, owner_col = ci("Status"), ci("Assigned To")
+    if not all((file_col, folder_col, owner_col, status_col)):
+        raise RuntimeError("Images table requires File Name, Folder, Status and Assigned To columns.")
+    handle = _normalized_handle(cfg.get("handle"))
+    groups = {}
+    for excel_row in range(2, len(values) + 1):
+        folder = cell(values, excel_row, folder_col).strip().strip("/")
+        filename = cell(values, excel_row, file_col).strip()
+        owner = _normalized_handle(cell(values, excel_row, owner_col))
+        status = cell(values, excel_row, status_col).strip().casefold()
+        if not folder or not filename or owner != handle:
+            continue
+        if status == "posted" or status.startswith(("uncertain", "claimed_")):
+            continue
+        groups.setdefault(folder, []).append({
+            "row": excel_row, "filename": filename, "folder": folder,
+            "caption": cell(values, excel_row, caption_col) if caption_col else "",
+            "hashtags": cell(values, excel_row, tags_col) if tags_col else "",
+        })
+    if not groups:
+        print(f"[Images] No pending album assigned to @{cfg.get('handle')}.")
+        return []
+    folder, candidates = next(iter(groups.items()))
+    root = cfg.get("images_root_folder") or "images"
+    relative = folder if folder.casefold().startswith(root.casefold() + "/") else f"{root}/{folder}"
+    limit = min(4, max(1, int(cfg.get("images_per_post", 1))))
+    selected = []
+    for remote in get_mega_remotes():
+        remote_folder = f"{remote}:{cfg['mega_upload_folder'].rstrip('/')}/{relative}"
+        available = set(rclone_list_files(remote_folder))
+        for entry in candidates:
+            if len(selected) >= limit:
+                break
+            if entry["filename"] not in available:
+                continue
+            claimed = rclone_claim(remote_folder, entry["filename"])
+            if not claimed:
+                continue
+            local = f"/tmp/bsky_album_{uuid.uuid4().hex}_{os.path.basename(entry['filename'])}"
+            if not rclone_download(remote_folder, claimed, local):
+                rclone_move(f"{remote_folder}/{claimed}", f"{remote_folder}/{entry['filename']}")
+                continue
+            entry.update({"remote": remote, "remote_folder": remote_folder,
+                          "claimed_name": claimed, "local_path": local})
+            selected.append(entry)
+        if len(selected) >= limit:
+            break
+    if not selected:
+        print(f"[Images] Album '{folder}' is assigned to @{cfg.get('handle')}, but no source files were found on configured MEGA remotes.")
+        return []
+    print(f"[Images] Album '{folder}' → @{cfg.get('handle')}: claimed {len(selected)} image(s) for one post.")
+    return selected
+
+
+def mark_album_images_posted(items):
+    """Mark all images consumed by one successful multi-image post."""
+    values = load_plan_data(get_post_plan_tab_name(), get_link_plan_tab_name(), force=True).get("by_tab", {}).get("Images", [])
+    header = hmap(values)
+    status_col = header.get("STATUS")
+    posted_at_col = header.get("POSTED AT")
+    if not status_col:
+        raise RuntimeError("Images table has no Status column; cannot persist album progress.")
+    stamp = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    updates = []
+    for item in items:
+        updates.append({"range": qrange("Images", f"{col_letter(status_col)}{item['row']}"),
+                        "values": [[POSTED_STATUS_VALUE]]})
+        if posted_at_col:
+            updates.append({"range": qrange("Images", f"{col_letter(posted_at_col)}{item['row']}"),
+                            "values": [[stamp]]})
+    if updates:
+        sheets_batch_update_values(updates)
+    _live_dashboard_checkpoint(f"Posted {len(items)} image(s) from album {items[0]['folder']}")
+
+
+def finish_album_image_files(items):
+    cfg = _cfg()
+    for item in items:
+        remote = item["remote"]
+        src = f"{item['remote_folder']}/{item['claimed_name']}"
+        rel = item["folder"].strip("/")
+        root = cfg.get("images_root_folder") or "images"
+        if rel.casefold().startswith(root.casefold() + "/"):
+            rel = rel[len(root) + 1:]
+        dst = f"{remote}:{cfg['mega_processed_folder'].rstrip('/')}/{root}/{rel}/{item['filename']}"
+        if not rclone_move(src, dst):
+            print(f"WARNING: posted image remains claimed on MEGA: {src}")
+        try:
+            os.remove(item["local_path"])
+        except OSError:
+            pass
+
+
+def release_album_image_files(items):
+    for item in items:
+        rclone_move(f"{item['remote_folder']}/{item['claimed_name']}",
+                    f"{item['remote_folder']}/{item['filename']}")
+        try:
+            os.remove(item["local_path"])
+        except OSError:
+            pass
 
 
 def compress_image_under_limit(local_path):
@@ -3159,6 +3288,22 @@ def post_to_bluesky(client, media_name, local_path, kind, caption, tags, add_lin
         print(f"  Action: {action_line} → {link_info}")
     if tags:
         print(f"  Tags: {' '.join('#'+t for t in tags)}")
+
+
+
+def post_album_images_to_bluesky(client, items, caption, tags, add_link):
+    """Publish 1–4 images together as a single Bluesky post."""
+    body_caption, action_line, link_mode, rich_display = choose_caption_and_link_style(caption, add_link)
+    tb = build_post_from_caption(body_caption, action_line, tags, link_mode=link_mode, rich_display=rich_display)
+    image_bytes = []
+    alts = []
+    for item in items:
+        path = compress_image_under_limit(item["local_path"])
+        with open(path, "rb") as stream:
+            image_bytes.append(stream.read())
+        alts.append(os.path.basename(item["filename"]))
+    client.send_images(text=tb, images=image_bytes, image_alts=alts)
+    print(f"✓ Posted one album post with {len(items)} image(s): {items[0]['folder']}")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -4251,14 +4396,55 @@ def run_once():
             return
 
     # ── image/video path (Mega remotes are used in order: mega1, mega2 ...) ──
+    images_values = load_plan_data(get_post_plan_tab_name(), get_link_plan_tab_name()).get("by_tab", {}).get("Images", [])
+    album_mode = len(images_values) > 1 and any(str(v).strip().casefold() == "folder" for v in images_values[0])
+    album_items = fetch_album_images_across_remotes() if preferred == "image" and album_mode else []
+
+    if album_items:
+        caption = album_items[0].get("caption", "")
+        tags_raw = album_items[0].get("hashtags", "")
+        try:
+            tags = resolve_hashtags("image", tags_raw)
+            add_link = should_add_link("image")
+            post_album_images_to_bluesky(client, album_items, caption, tags, add_link)
+        except Exception as exc:
+            err = str(exc)
+            if "AccountTakedown" in err or "AccountSuspended" in err:
+                release_album_image_files(album_items)
+                raise AccountTakenDownError(f"Account {handle} taken down mid-cycle.") from exc
+            if _is_ambiguous_publish_timeout(exc):
+                try:
+                    release_active_hashtag_set(uncertain=True)
+                except Exception:
+                    pass
+                # Keep claimed files out of circulation: the publish may have succeeded.
+                for item in album_items:
+                    try: os.remove(item["local_path"])
+                    except OSError: pass
+                raise RuntimeError("Uncertain album image publish; claimed files retained for manual reconciliation.") from exc
+            release_active_hashtag_set()
+            release_album_image_files(album_items)
+            raise
+        finish_active_hashtag_set("posted")
+        mark_album_images_posted(album_items)
+        finish_album_image_files(album_items)
+        return
+
     plan = load_post_plan()
-    if not plan:
+    if not plan and not album_mode:
         raise NoMediaFoundError("Post-plan sheet has no usable rows.")
 
-    file, path, kind, caption, row_num, sheet_tags_raw = fetch_media_across_remotes(preferred, plan)
+    # Album mode owns all image posts. Legacy PostPlan remains the video source.
+    # If this account has no image pending in its assigned album, try a video only.
+    if album_mode and preferred == "image":
+        file, path, kind, caption, row_num, sheet_tags_raw = fetch_media_across_remotes("video", plan, allow_fallback=False)
+    else:
+        file, path, kind, caption, row_num, sheet_tags_raw = fetch_media_across_remotes(preferred, plan, allow_fallback=not album_mode)
 
     if not file:
         raise NoMediaFoundError(
+            "No pending assigned album image or matching PostPlan video on configured MEGA remotes."
+            if album_mode else
             "No unposted Mega file matching the post-plan sheet on any Mega remote "
             f"({', '.join(get_mega_remotes())})."
         )
@@ -4271,48 +4457,34 @@ def run_once():
     try:
         if kind == "image":
             path = compress_image_under_limit(path)
-
         cfg = _cfg()
-        # PostPlan 'hashtags' column wins; else account hashtags (if enabled for this kind)
         tags = resolve_hashtags(kind, sheet_tags_raw)
         add_link = should_add_link(kind)
-        caption_to_use = caption  # CAPTION_MODE / CAPTION_ENABLED handled in resolve_body_caption
-
-        post_to_bluesky(client, original_name, path, kind, caption_to_use, tags, add_link)
-
+        post_to_bluesky(client, original_name, path, kind, caption, tags, add_link)
     except Exception as exc:
         err = str(exc)
         if "AccountTakedown" in err or "AccountSuspended" in err:
             release_claim(claimed_name, original_name, remote_name)
             raise AccountTakenDownError(f"Account {handle} taken down mid-cycle.") from exc
         if _is_ambiguous_publish_timeout(exc):
-            # The server may have accepted the request before the response timed out.
-            # Keep the Mega claim and persist UNCERTAIN so no worker can retry it blindly.
             try:
                 release_active_hashtag_set(uncertain=True)
                 mark_post_uncertain(original_name, row_num)
             except Exception as status_exc:
                 print(f"WARNING: could not persist UNCERTAIN status: {status_exc}")
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-            print(f"Publish outcome for '{original_name}' is uncertain; Mega claim retained. Reconcile Bluesky before retrying.")
+            try: os.remove(path)
+            except OSError: pass
             raise RuntimeError(f"Uncertain Bluesky publish outcome for {original_name}; automatic retry blocked.") from exc
         release_active_hashtag_set()
         release_claim(claimed_name, original_name, remote_name)
-        print(f"Post failed — claim released, file stays in upload folder.")
         raise
-
     finish_active_hashtag_set("posted")
     mark_posted(original_name, row_num)
     move_file_to_processed(claimed_name, original_name, remote_name)
     if kind == "video":
         increment_video_count()
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+    try: os.remove(path)
+    except OSError: pass
 
 
 def _handle_account_banned(exc):
