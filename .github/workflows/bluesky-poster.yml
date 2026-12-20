@@ -155,6 +155,8 @@ jobs:
               print(f"{action} applied to Credentials rows: {numbers}")
           else: print("No account status changes requested.")
           PY
+      - name: Assign image albums to exclusive account owners
+        run: python prepare_image_albums.py
       - name: Backup canonical database
         run: |
           set -euo pipefail
