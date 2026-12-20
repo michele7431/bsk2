@@ -35,10 +35,17 @@ def main():
     if "folder" not in ih or "assigned to" not in ih or "status" not in ih:
         raise SystemExit("Images table requires Folder, Assigned To and Status columns.")
 
+    start_row = max(1, int(__import__("os").environ.get("START_ROW", "1")))
+    batch_size = max(1, min(10, int(__import__("os").environ.get("BATCH_SIZE", "10"))))
+    batch_count = max(1, int(__import__("os").environ.get("BATCH_COUNT", "19")))
+    end_row = min(len(creds["rows"]), int(__import__("os").environ.get("END_ROW", str(start_row + batch_size * batch_count - 1))))
+    selected_rows = set(range(start_row, end_row + 1))
     accounts = []
     seen_handles = set()
     status_i = ch.get("account_status")
     for row_no, row in enumerate(creds["rows"], start=1):
+        if row_no not in selected_rows:
+            continue
         handle = norm(row[ch["bsky_handle"]] if ch["bsky_handle"] < len(row) else "")
         status = str(row[status_i] if status_i is not None and status_i < len(row) else "").casefold()
         if not handle or any(x in status for x in INACTIVE) or handle in seen_handles:
