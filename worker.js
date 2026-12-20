@@ -336,6 +336,7 @@ export default {async fetch(req,env){
    if(isProfiledata){const ct=await getTable(env,"Credentials"),chi=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="bsky_handle"),cli=ct.headers.findIndex(h=>String(h).trim().toLowerCase()==="link_url");profileHandleIndex=ensureHeader(t,"BSKY_HANDLE");ensureHeader(t,"IMAGE_FILENAME");ensureHeader(t,"BIO");ensureHeader(t,"FULLNAME");profileLinkIndex=ensureHeader(t,"LINK_URL");ensureHeader(t,"CAPTION");ensureHeader(t,"ASSIGNED_TO");ensureHeader(t,"PIN_PREVIEW_STATUS");ensureHeader(t,"PIN_PREVIEW_POST_URI");if(chi>=0&&cli>=0)for(const cr of ct.rows){const ch=norm(cr[chi]);if(ch)credentialMap.set(ch,String(cr[cli]??"").trim());}}
    for(const raw of incoming){
     const row=Array.from({length:t.headers.length},(_,i)=>raw[i]??"");
+    if(isImages&&(!norm(row[folderIndex])||!norm(row[ki]))){skipped++;continue;}
     if(isProfiledata){const handle=norm(row[profileHandleIndex]),credentialLink=credentialMap.get(handle)||"",bioIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="bio"),captionIndex=t.headers.findIndex(h=>String(h).trim().toLowerCase()==="caption");if(credentialLink)row[profileLinkIndex]=credentialLink;if(bioIndex>=0&&captionIndex>=0&&!String(row[captionIndex]??"").trim())row[captionIndex]=row[bioIndex]??"";}
     const k=identity(row);if(!k||k.endsWith("|")){if(isProfiledata&&row.some(v=>String(v??'').trim())){rows.push({row_num:rows.length+2,data:row});added++;continue;}skipped++;continue;}const hit=existing.get(k);
     if(hit&&mode==="skip"){skipped++;continue;}
