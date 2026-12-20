@@ -179,7 +179,7 @@ def main():
         si=headers.index("account_status") if "account_status" in headers else None
         handle=str(row[hi] if hi<len(row) else "").strip()
         status=str(row[si] if si is not None and si<len(row) else "").strip().casefold()
-        if not handle or any(x in status for x in ("banned","suspended","taken down","auth failed","disabled","paused")):
+        if not handle or any(x in status for x in ("banned","suspended","taken down","auth failed","disabled","paused","duplicate handle row")):
             skipped+=1; completed+=1
             reason="missing handle" if not handle else f"account status: {status}"
             print(f"SKIP Credentials row {rowno}: {reason}")
