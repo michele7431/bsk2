@@ -2966,7 +2966,7 @@ def fetch_media_across_remotes(preferred_kind, plan, allow_fallback=True):
 
 
 def _normalized_handle(value):
-    return str(value or "").strip().lstrip("@").split(".")[0].casefold()
+    return str(value or "").strip().lstrip("@").casefold()
 
 
 def fetch_album_images_across_remotes():
