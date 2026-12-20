@@ -19,7 +19,7 @@ def normalize(path):
     data = load(path)
     names = ("Credentials", "Backupacc", "mixmul", "vidimages", "Report",
              "Profiledata", "Settings", "PostPlan", "Sheet5", "LinkPlan",
-             "Sheet6", "profiledataa", "PostAnalytics", "Proxies", "HashTag")
+             "Sheet6", "profiledataa", "PostAnalytics", "Proxies", "HashTag", "Images")
     if "tables" not in data and isinstance(data.get("tabs"), dict):
         converted = {}
         for name, value in data["tabs"].items():
