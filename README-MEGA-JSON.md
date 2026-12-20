@@ -54,6 +54,34 @@ Open **Settings → Secrets and variables → Actions** and create:
 
 Never commit `rclone.conf`, `database.json`, app passwords, session files, or encryption keys to GitHub. The database contains Bluesky app passwords, so keep the repository private and treat the Mega database as sensitive.
 
+## Album-based image posting
+
+The dashboard includes an **Images** tab. Import TSV/CSV rows with these columns:
+
+```text
+File Name    Caption    Folder    Hashtags
+0024_00.jpg  Seaside Sunset ...  amakooo/Seaside Sunset ...  #Sasha #sunset #seaside
+0024_04.jpg  Seaside Sunset ...  amakooo/Seaside Sunset ...  #Sasha #sunset #seaside
+```
+
+The source files are expected under each configured MEGA upload folder at:
+
+```text
+<MEGA_UPLOAD_FOLDER>/images/<Folder>/<File Name>
+```
+
+For example, a Folder value of `amakooo/Album Name` resolves to `<MEGA_UPLOAD_FOLDER>/images/amakooo/Album Name/`. The same relative album structure is searched across the numbered MEGA media remotes. Successfully posted images are moved to the matching path under `MEGA_PROCESSED_FOLDER`.
+
+Before creating parallel account batches, the workflow assigns each complete Folder group to exactly one selected Bluesky handle. All rows in that album receive the same `Assigned To` owner. The owner remains attached until every image row is marked `posted`; only then can that handle receive another unassigned album on a later workflow run. Albums are never reassigned to another handle just because one account has no pending image in its current album. Assignment is persisted in the MEGA JSON database and merged with the normal batch checkpoints.
+
+Settings:
+- `IMAGES_ROOT_FOLDER`: defaults to `images`.
+- `IMAGES_PER_POST`: defaults to `1`; accepts 1–4 images in one Bluesky post. The setting consumes that many pending image rows from the same assigned album per post. If fewer than the selected number remain, the final post uses the remaining images.
+
+When the Images table contains imported album rows, image posts come only from the account's assigned album. Existing PostPlan media remains the source for videos; its images are not used as a fallback, preventing an image from another album from leaking onto a different profile. The existing `IMAGE_RATIO`, `VIDEO_RATIO`, and `LINK_RATIO` settings continue to choose the post type. If Images is empty, legacy PostPlan image behavior remains unchanged.
+
+The Images tab supports bulk TSV/CSV import, inline edits, search, pagination, and bulk row deletion. Deleting an Images row removes only its database record; it does not delete the original MEGA file.
+
 ## Workflow
 
 The workflow is at **Actions → Bluesky Poster (Mega JSON)**.
