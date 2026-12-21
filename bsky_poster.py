@@ -3469,9 +3469,10 @@ def claim_profile_row(handle, cfg):
                     sheets_update(qrange(tab, f"{col_letter(asg_c)}{r}"), [[handle.lstrip("@")]])
                 print(f"[profile-debug] {handle} → Profiledata row {r} (exact BSKY_HANDLE match, "
                       f"image={cell(values, r, img_c)!r}, name={cell(values, r, name_c)!r}).")
-                # Explicit per-handle rows are desired profile data, not a one-time
-                # queue item. Re-apply them when FORCE_SETUP is enabled.
-                return row_dict(r, new=True)
+                # A handle-matched row is a first-time setup only when this
+                # account has not already claimed it. Once ASSIGNED_TO matches,
+                # leave the profile untouched on later posting runs.
+                return row_dict(r, new=(owner != me))
         if not hcol:
             print(f"Warning: '{tab}' has no BSKY_HANDLE column — profile setup skipped. "
                   f"Add BSKY_HANDLE next to image_filename / bio / fullname.")
