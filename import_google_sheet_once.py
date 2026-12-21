@@ -10,7 +10,7 @@ from mega_storage import _load, _save
 TABS=['Credentials','Settings','Report','PostAnalytics','Proxies','PostPlan','LinkPlan']
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--replace',action='store_true'); a=p.parse_args()
-    sid=os.environ.get('GOOGLE_SHEET_ID'); cred=os.environ.get('GOOGLE_APPLICATION_CREDENTIALS','google_creds.json')
+    sid=os.environ.get('GOOGLE_SHEET_ID','1x1NvDQnNeEnbG-UIuMoPJg0wV4eeZgV1OqhZyWSs9mM'); cred=os.environ.get('GOOGLE_APPLICATION_CREDENTIALS','google_creds.json')
     if not sid or not os.path.isfile(cred): raise SystemExit('Set GOOGLE_SHEET_ID and GOOGLE_APPLICATION_CREDENTIALS first.')
     c=service_account.Credentials.from_service_account_file(cred,scopes=['https://www.googleapis.com/auth/spreadsheets.readonly'])
     api=build('sheets','v4',credentials=c,cache_discovery=False).spreadsheets().values()
