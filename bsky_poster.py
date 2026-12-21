@@ -340,7 +340,23 @@ def get_mega_remotes(force=False):
 def rclone_list_files(remote_folder):
     result = _rclone_run(["lsf", remote_folder, "--files-only"])
     if result.returncode != 0:
-        print(f"Warning: rclone lsf failed for '{remote_folder}': {result.stderr.strip()[-300:]}")
+        # Album folders are distributed across several MEGA remotes. A folder
+        # that is absent from one remote is an expected "no match", not an
+        # operational warning; continue searching the remaining remotes quietly.
+        error_text = (result.stderr or result.stdout or "").strip()
+        error_lower = error_text.casefold()
+        missing_folder_markers = (
+            "directory not found",
+            "directory does not exist",
+            "folder not found",
+            "path not found",
+            "object not found",
+            "doesn't exist",
+            "does not exist",
+        )
+        if any(marker in error_lower for marker in missing_folder_markers):
+            return []
+        print(f"Warning: rclone lsf failed for '{remote_folder}': {error_text[-300:]}")
         return []
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
