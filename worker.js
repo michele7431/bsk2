@@ -583,24 +583,42 @@ export default {async fetch(req,env){
   if(p==="/api/admin/replace-table"&&req.method==="POST"){const b=await req.json();if(!b.table||!Array.isArray(b.rows))return err("Invalid replacement table");const t=await getTable(env,b.table);await saveTable(env,b.table,{headers:t.headers,rows:b.rows});const sync=await dispatchMegaSync(env);return json({rows:b.rows.length,megaSync:sync});}
   if(p==="/api/admin/export"&&req.method==="GET"){const tables=await allTables(env),tableVersions=await getDirty(env);return json({schemaVersion:1,tables,tableVersions,exportedAt:new Date().toISOString(),storage:env.TABLES?"durable-objects-sqlite":"cloudflare-kv"});}
   if(p==="/api/admin/mark-synced"&&req.method==="POST"){
-   const b=await req.json(),versions=b?.tableVersions||{},dirty=await getDirty(env);let cleared=0;
-   for(const [n,v] of Object.entries(versions))if(dirty[n]===v){
+   const b=await req.json(),versions=b?.tableVersions&&typeof b.tableVersions==="object"?b.tableVersions:{};
+   let cleared=0;const notCleared=[];
+   // Acknowledge only the exact table versions supplied by the runner.
+   // Do not call getDirty() here: it reads every table snapshot and can fail
+   // on an unrelated large/temporarily unavailable Durable Object.
+   for(const [n,v] of Object.entries(versions)){
+    if(!n||!v)continue;
     if(env.TABLES){
-     let fallback=null;if(env.SETTINGS)try{fallback=await env.SETTINGS.get(fallbackKeyFor(n),"json");}catch{}
-     const fallbackMatches=fallback?.dirtyVersion===v;
-     if(fallbackMatches&&env.SETTINGS){
+     let fallback=null;
+     if(env.SETTINGS)try{fallback=await env.SETTINGS.get(fallbackKeyFor(n),"json");}catch{}
+     if(fallback?.source==="kv-overflow"&&fallback?.dirtyVersion===v&&env.SETTINGS){
       let promoted=false;
       try{await putDoTable(env,n,fallback,null);promoted=true;}catch{}
-      if(promoted){try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}}
-      else {const clean={...fallback,dirtyVersion:null,updatedAt:new Date().toISOString()};try{await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(clean));}catch{}}
-      cleared++;
+      if(promoted){
+       try{await env.SETTINGS.delete(fallbackKeyFor(n));}catch{}
+       cleared++;
+      }else{
+       const clean={...fallback,dirtyVersion:null,updatedAt:new Date().toISOString()};
+       try{await env.SETTINGS.put(fallbackKeyFor(n),JSON.stringify(clean));cleared++;}
+       catch(e){notCleared.push({table:n,reason:String(e?.message||e)});}
+      }
      }else{
-      let result={cleared:false};try{result=await doTableRequest(env,n,"/mark-synced","POST",{version:v});}catch{}
-      if(result.cleared)cleared++;
+      try{
+       const result=await doTableRequest(env,n,"/mark-synced","POST",{version:v});
+       if(result.cleared)cleared++;else notCleared.push({table:n,reason:"Version changed or was already acknowledged"});
+      }catch(e){notCleared.push({table:n,reason:String(e?.message||e)});}
      }
-    }else {await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}
+    }else if(env.SETTINGS){
+     try{
+      const current=await env.SETTINGS.get(dirtyKeyFor(n));
+      if(current===v){await env.SETTINGS.delete(dirtyKeyFor(n));cleared++;}
+      else notCleared.push({table:n,reason:"Version changed or was already acknowledged"});
+     }catch(e){notCleared.push({table:n,reason:String(e?.message||e)});}
+    }else notCleared.push({table:n,reason:"No storage binding is configured"});
    }
-   const remaining=await getDirty(env);return json({ok:true,cleared,remaining:Object.keys(remaining).length});
+   return json({ok:true,cleared,notCleared});
   }
   if((p==="/api/admin/sync"||p==="/api/admin/import")&&req.method==="POST"){
    const b=await req.json();if(!b?.tables||typeof b.tables!=="object")return err("Invalid database export");
