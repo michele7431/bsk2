@@ -1,0 +1,116 @@
+name: Reconcile missing PostPlan files across all MEGA accounts
+
+on:
+  workflow_dispatch:
+    inputs:
+      state_remote_name:
+        description: "MEGA remote containing the canonical database"
+        required: true
+        default: mega1
+        type: string
+      mega_folder:
+        description: "Folder containing database.json"
+        required: true
+        default: BlueskyPoster
+        type: string
+      media_remote_base:
+        description: "Numbered media remote prefix (mega1, mega2, ...)"
+        required: true
+        default: mega
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bluesky-poster-mega-json
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      STATE_REMOTE: ${{ inputs.state_remote_name }}
+      MEGA_FOLDER: ${{ inputs.mega_folder }}
+      MEGA_REMOTE_BASE: ${{ inputs.media_remote_base }}
+      RCLONE_CONFIG_PATH: ${{ runner.temp }}/rclone.conf
+      MEGA_DB_PATH: database.json
+      POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install rclone and API client
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          python -m pip install --quiet requests
+      - name: Configure and validate every MEGA remote
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONF" || { echo "::error::Missing RCLONE_CONF secret"; exit 1; }
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG_PATH"
+          chmod 600 "$RCLONE_CONFIG_PATH"
+          rclone --config "$RCLONE_CONFIG_PATH" lsf "$STATE_REMOTE:$MEGA_FOLDER" >/dev/null
+          rclone --config "$RCLONE_CONFIG_PATH" listremotes
+      - name: Download canonical MEGA database
+        run: |
+          set -euo pipefail
+          rclone --config "$RCLONE_CONFIG_PATH" copyto "$STATE_REMOTE:$MEGA_FOLDER/database.json" database.json
+          python - <<'PY'
+          import json
+          d=json.load(open("database.json",encoding="utf-8"))
+          if not isinstance(d,dict) or not isinstance(d.get("tables"),dict) or not d["tables"]:
+              raise SystemExit("Canonical MEGA database is empty or invalid; refusing cleanup.")
+          c=next((v for k,v in d["tables"].items() if k.casefold()=="credentials"),None)
+          p=next((v for k,v in d["tables"].items() if k.casefold()=="postplan"),None)
+          if not c or not c.get("rows") or not p:
+              raise SystemExit("Credentials or PostPlan missing; refusing cleanup.")
+          print("Validated canonical database:",len(d["tables"]),"tables;",len(p.get("rows",[])),"PostPlan rows.")
+          PY
+      - name: Search all MEGA accounts and remove only confirmed-missing pending rows
+        run: python reconcile_missing_postplan.py
+      - name: Back up and save reconciled canonical database
+        if: success()
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          rclone --config "$RCLONE_CONFIG_PATH" mkdir "$STATE_REMOTE:$MEGA_FOLDER/backups"
+          rclone --config "$RCLONE_CONFIG_PATH" copyto "$STATE_REMOTE:$MEGA_FOLDER/database.json" "$STATE_REMOTE:$MEGA_FOLDER/backups/database-before-missing-media-cleanup-$stamp.json"
+          rclone --config "$RCLONE_CONFIG_PATH" copyto database.json "$STATE_REMOTE:$MEGA_FOLDER/database.json"
+      - name: Synchronize cleaned PostPlan into the dashboard Worker
+        env:
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$POSTER_API_KEY" || { echo "::error::Missing POSTER_API_KEY secret"; exit 1; }
+          python - <<'PY'
+          import json,os,requests
+          base=os.environ["POSTER_API_URL"].rstrip("/")
+          headers={"X-API-Key":os.environ["POSTER_API_KEY"]}
+          data=json.load(open("database.json",encoding="utf-8"))
+          r=requests.post(base+"/api/admin/sync",json=data,headers=headers,timeout=600)
+          r.raise_for_status()
+          result=r.json()
+          if "PostPlan" in result.get("skippedDirtyTables",[]):
+              raise SystemExit("PostPlan has unsaved dashboard edits; Worker preserved them. Reconcile again after those edits are saved.")
+          t=requests.get(base+"/api/admin/table",params={"name":"PostPlan"},headers=headers,timeout=180)
+          t.raise_for_status()
+          actual=t.json()
+          expected=next(v for k,v in data["tables"].items() if k.casefold()=="postplan")
+          if actual.get("headers")!=expected.get("headers") or [x["data"] for x in actual.get("rows",[])]!=expected.get("rows"):
+              raise SystemExit("Worker PostPlan verification mismatch after MEGA cleanup.")
+          print("Worker PostPlan synchronized and verified:",len(expected.get("rows",[])),"rows.")
+          PY
+      - name: Upload reconciliation audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postplan-mega-reconciliation
+          path: reconcile-summary.json
+          if-no-files-found: ignore
+          retention-days: 30
