@@ -8,6 +8,11 @@ on:
         required: false
         default: 'true'
         type: string
+      reconcile_missing_media:
+        description: Search every numbered MEGA account and remove only confirmed-missing pending PostPlan rows
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
     env:
       STATE_REMOTE: mega1
       MEGA_FOLDER: BlueskyPoster
+      MEGA_REMOTE_BASE: mega
       POSTER_API_URL: https://bluesky-poster-api.bsk2-poster.workers.dev
       RCLONE_CONFIG_PATH: ${{ github.workspace }}/.rclone.conf
     steps:
@@ -70,6 +76,9 @@ jobs:
               f.write("\n")
           print("Validated Worker database snapshot:",len(data["tables"]),"tables; Credentials:",len(creds["rows"]))
           PY
+      - name: Audit all MEGA remotes and remove confirmed-missing pending PostPlan rows
+        if: inputs.reconcile_missing_media == true
+        run: python reconcile_missing_postplan.py
       - name: Back up canonical MEGA database and save dashboard changes
         env:
           POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
@@ -88,3 +97,26 @@ jobs:
           print("Worker dirty-table acknowledgement:",r.json())
           PY
           echo "Dashboard changes saved to canonical MEGA database."
+      - name: Sync reconciled PostPlan back into Worker storage
+        if: inputs.reconcile_missing_media == true
+        env:
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json,os,requests
+          base=os.environ["POSTER_API_URL"].rstrip("/")
+          headers={"X-API-Key":os.environ["POSTER_API_KEY"]}
+          data=json.load(open("database.json",encoding="utf-8"))
+          r=requests.post(base+"/api/admin/sync",json=data,headers=headers,timeout=600)
+          r.raise_for_status()
+          if "PostPlan" in r.json().get("skippedDirtyTables",[]):
+              raise SystemExit("Worker preserved unsaved PostPlan edits; refusing to report cleanup complete.")
+          expected=next(v for k,v in data["tables"].items() if k.casefold()=="postplan")
+          check=requests.get(base+"/api/admin/table",params={"name":"PostPlan"},headers=headers,timeout=180)
+          check.raise_for_status()
+          actual=check.json()
+          if actual.get("headers")!=expected.get("headers") or [x["data"] for x in actual.get("rows",[])]!=expected.get("rows"):
+              raise SystemExit("Worker PostPlan verification failed after MEGA reconciliation.")
+          print("Verified reconciled PostPlan in Worker:",len(expected.get("rows",[])),"rows.")
+          PY
