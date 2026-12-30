@@ -45,9 +45,9 @@ def main():
     if not folders: raise SystemExit("No configured MEGA folders; refusing deletion.")
     rr=run("listremotes")
     if rr.returncode: raise SystemExit("Cannot discover MEGA remotes: "+rr.stderr[-1000:])
-    pattern=re.compile(r"^"+re.escape(BASE)+r"\\d*$",re.I)
+    pattern=re.compile(r"^"+re.escape(BASE)+r"\d*$",re.I)
     remotes=[x.strip().rstrip(":") for x in rr.stdout.splitlines() if pattern.fullmatch(x.strip().rstrip(":"))]
-    remotes.sort(key=lambda n:(n.casefold()!=BASE.casefold(),int(re.search(r"(\\d+)$",n).group(1)) if re.search(r"(\\d+)$",n) else 0))
+    remotes.sort(key=lambda n:(n.casefold()!=BASE.casefold(),int(re.search(r"(\d+)$",n).group(1)) if re.search(r"(\d+)$",n) else 0))
     if not remotes: raise SystemExit("No MEGA remotes found.")
     inventory=defaultdict(list)
     checks=0
@@ -98,6 +98,6 @@ def main():
              "deleted_count":len(deleted),"missing_files":missing,
              "ambiguous_skipped":ambiguous,"errors":errors,
              "note":"PostPlan rows were not changed. Any filename referenced by a non-posted row was protected."}
-    Path("delete-posted-media-summary.json").write_text(json.dumps(summary,indent=2)+"\\n",encoding="utf-8")
+    Path("delete-posted-media-summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({k:v for k,v in summary.items() if k=="deleted_count" or k=="posted_unique_candidates" or k=="ambiguous_skipped" or k=="missing_files" or k=="remotes"},indent=2))
 if __name__=="__main__": main()
