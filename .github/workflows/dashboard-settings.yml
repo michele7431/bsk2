@@ -128,3 +128,28 @@ jobs:
               raise SystemExit("Worker PostPlan verification failed after MEGA reconciliation.")
           print("Verified reconciled PostPlan in Worker:",len(expected.get("rows",[])),"rows.")
           PY
+
+      - name: Sync cleaned PostPlan back into Worker storage
+        if: inputs.delete_posted_media == true
+        env:
+          POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json,os,requests
+          base=os.environ["POSTER_API_URL"].rstrip("/")
+          headers={"X-API-Key":os.environ["POSTER_API_KEY"]}
+          data=json.load(open("database.json",encoding="utf-8"))
+          expected=next(v for k,v in data["tables"].items() if k.casefold()=="postplan")
+          r=requests.post(base+"/api/admin/sync",json=data,headers=headers,timeout=600)
+          r.raise_for_status()
+          result=r.json()
+          if "PostPlan" in result.get("skippedDirtyTables",[]):
+              raise SystemExit("Worker preserved unsaved PostPlan edits; cleaned rows were not synced.")
+          check=requests.get(base+"/api/admin/table",params={"name":"PostPlan"},headers=headers,timeout=180)
+          check.raise_for_status()
+          actual=check.json()
+          if actual.get("headers")!=expected.get("headers") or [x["data"] for x in actual.get("rows",[])]!=expected.get("rows"):
+              raise SystemExit("Worker PostPlan verification failed after posted-row cleanup.")
+          print("Verified cleaned PostPlan in Worker:",len(expected.get("rows",[])),"rows.")
+          PY
