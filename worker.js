@@ -285,7 +285,7 @@ export default {async fetch(req,env){
  if(!await authorized(req,env))return err("Unauthorized",401);
  if(p==="/api/admin/reconcile-missing-media"&&req.method==="POST"){
   if(!env.GITHUB_TOKEN)return err("GITHUB_TOKEN is not configured; cannot queue MEGA reconciliation.",503);
-  const response=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/reconcile-mega-files.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{state_remote_name:"mega1",mega_folder:"BlueskyPoster",media_remote_base:"mega"}})});
+  const response=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/dashboard-settings.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{sync_snapshot:"true",reconcile_missing_media:"true"}})});
   if(!response.ok)return err("Could not queue MEGA reconciliation ("+response.status+"): "+(await response.text()).slice(0,250),502);
   return json({ok:true,queued:true,message:"All configured MEGA remotes will be scanned. Only confirmed-missing pending PostPlan rows can be removed."},202);
  }
