@@ -283,6 +283,12 @@ export default {async fetch(req,env){
  }
  if(p==="/api/auth/logout"&&req.method==="POST")return new Response(JSON.stringify({ok:true}),{headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Set-Cookie":SESSION_COOKIE+"=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}});
  if(!await authorized(req,env))return err("Unauthorized",401);
+ if(p==="/api/admin/delete-posted-media"&&req.method==="POST"){
+  if(!env.GITHUB_TOKEN)return err("GITHUB_TOKEN is not configured; cannot queue posted-media cleanup.",503);
+  const response=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/dashboard-settings.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{sync_snapshot:"true",delete_posted_media:"true"}})});
+  if(!response.ok)return err("Could not queue posted-media cleanup ("+response.status+"): "+(await response.text()).slice(0,250),502);
+  return json({ok:true,queued:true,message:"Posted-media cleanup queued. It will delete only uniquely identified MEGA files referenced by posted PostPlan rows and not referenced by any non-posted row."},202);
+ }
  if(p==="/api/admin/reconcile-missing-media"&&req.method==="POST"){
   if(!env.GITHUB_TOKEN)return err("GITHUB_TOKEN is not configured; cannot queue MEGA reconciliation.",503);
   const response=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/dashboard-settings.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{sync_snapshot:"true",reconcile_missing_media:"true"}})});
