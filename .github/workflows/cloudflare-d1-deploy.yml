@@ -12,6 +12,8 @@ on:
       - "workflow_db.py"
       - "run_mega_posting.py"
       - "poster_migrate.py"
+      - "reconcile_missing_postplan.py"
+      - ".github/workflows/dashboard-settings.yml"
       - ".github/workflows/cloudflare-d1-deploy.yml"
   workflow_dispatch:
 permissions:
@@ -31,7 +33,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Validate posting workflow Python syntax
-        run: python -m py_compile bsky_poster.py prepare_parallel_batches.py prepare_image_albums.py workflow_db.py run_mega_posting.py poster_migrate.py
+        run: python -m py_compile bsky_poster.py prepare_parallel_batches.py prepare_image_albums.py workflow_db.py run_mega_posting.py poster_migrate.py reconcile_missing_postplan.py
       - name: Install Worker dependencies
         run: npm install --no-save --package-lock=false wordsninja@2.0.1
       - name: Install Wrangler
