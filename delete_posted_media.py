@@ -114,6 +114,7 @@ def main():
              "removed_postplan_rows":removed_rows,
              "remaining_postplan_rows":len(kept_rows),
              "note":"Successfully posted rows were removed only when their media was deleted or already missing. Ambiguous matches and rows protected by non-posted references remain."}
+    DB_PATH.write_text(json.dumps(db,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     Path("delete-posted-media-summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({k:v for k,v in summary.items() if k=="deleted_count" or k=="removed_postplan_rows" or k=="remaining_postplan_rows" or k=="posted_unique_candidates" or k=="ambiguous_skipped" or k=="missing_files" or k=="remotes"},indent=2))
 if __name__=="__main__": main()
