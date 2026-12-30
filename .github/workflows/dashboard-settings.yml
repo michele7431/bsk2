@@ -13,6 +13,11 @@ on:
         required: false
         default: false
         type: boolean
+      delete_posted_media:
+        description: Delete MEGA media files referenced only by successfully posted PostPlan rows
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -79,6 +84,9 @@ jobs:
       - name: Audit all MEGA remotes and remove confirmed-missing pending PostPlan rows
         if: inputs.reconcile_missing_media == true
         run: python reconcile_missing_postplan.py
+      - name: Delete media files whose PostPlan rows are posted
+        if: inputs.delete_posted_media == true
+        run: python delete_posted_media.py
       - name: Back up canonical MEGA database and save dashboard changes
         env:
           POSTER_API_KEY: ${{ secrets.POSTER_API_KEY }}
