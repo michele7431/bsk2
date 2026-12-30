@@ -9,7 +9,13 @@ const dirtyKeyFor=n=>DIRTY_PREFIX+encodeURIComponent(String(n));
 const fallbackKeyFor=n=>FALLBACK_PREFIX+encodeURIComponent(String(n));
 const json=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const err=(m,s=400)=>json({error:m},s);
-function authorized(req,env){const got=req.headers.get("X-API-Key")||(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");return !!env.POSTER_API_KEY&&got===env.POSTER_API_KEY;}
+const SESSION_COOKIE="bsky_poster_session";
+const toB64Url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+const fromB64Url=value=>Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4)),c=>c.charCodeAt(0));
+async function sessionKey(env){return crypto.subtle.importKey("raw",new TextEncoder().encode(env.POSTER_API_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);}
+async function makeSession(env,expiresAt){const payload=toB64Url(new TextEncoder().encode(JSON.stringify({exp:expiresAt||0}))),key=await sessionKey(env),sig=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload)));return payload+"."+toB64Url(sig);}
+async function validSession(req,env){try{const raw=(req.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(SESSION_COOKIE+"="));if(!raw)return false;const token=decodeURIComponent(raw.slice(SESSION_COOKIE.length+1)),parts=token.split(".");if(parts.length!==2)return false;const key=await sessionKey(env),ok=await crypto.subtle.verify("HMAC",key,fromB64Url(parts[1]),new TextEncoder().encode(parts[0]));if(!ok)return false;const data=JSON.parse(new TextDecoder().decode(fromB64Url(parts[0])));return !data.exp||data.exp>Date.now();}catch{return false;}}
+async function authorized(req,env){const got=req.headers.get("X-API-Key")||(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(env.POSTER_API_KEY&&got===env.POSTER_API_KEY)return true;return !!env.POSTER_API_KEY&&validSession(req,env);}
 function parseRange(range){
  const m=String(range||"").match(/^\s*(?:'((?:[^']|'')+)'|([^!]+))!([^!]+)\s*$/);if(!m)throw Error("Unsupported A1 range: "+range);
  const table=(m[1]||m[2]).replace(/''/g,"'").trim(),parts=m[3].replace(/\$/g,"").split(":");
@@ -268,7 +274,21 @@ export default {async fetch(req,env){
    return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
   }
  if(!p.startsWith("/api/"))return err("Not found",404);
- if(!authorized(req,env))return err("Unauthorized",401);
+ if(p==="/api/auth/login"&&req.method==="POST"){
+  const body=await req.json(),provided=String(body?.key||"");
+  if(!env.POSTER_API_KEY||provided!==env.POSTER_API_KEY)return err("Invalid API key",401);
+  const remember=body?.remember!==false,expires=remember?Date.now()+30*24*60*60*1000:0,token=await makeSession(env,expires);
+  const age=remember?"; Max-Age=2592000":"";
+  return new Response(JSON.stringify({ok:true,remembered:remember}),{headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Set-Cookie":SESSION_COOKIE+"="+encodeURIComponent(token)+"; Path=/; HttpOnly; Secure; SameSite=Strict"+age}});
+ }
+ if(p==="/api/auth/logout"&&req.method==="POST")return new Response(JSON.stringify({ok:true}),{headers:{...CORS,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Set-Cookie":SESSION_COOKIE+"=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}});
+ if(!await authorized(req,env))return err("Unauthorized",401);
+ if(p==="/api/admin/reconcile-missing-media"&&req.method==="POST"){
+  if(!env.GITHUB_TOKEN)return err("GITHUB_TOKEN is not configured; cannot queue MEGA reconciliation.",503);
+  const response=await fetch("https://api.github.com/repos/michele7431/bsk2/actions/workflows/reconcile-mega-files.yml/dispatches",{method:"POST",headers:{"Accept":"application/vnd.github+json","Authorization":"Bearer "+env.GITHUB_TOKEN,"X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json","User-Agent":"bluesky-poster-dashboard"},body:JSON.stringify({ref:"main",inputs:{state_remote_name:"mega1",mega_folder:"BlueskyPoster",media_remote_base:"mega"}})});
+  if(!response.ok)return err("Could not queue MEGA reconciliation ("+response.status+"): "+(await response.text()).slice(0,250),502);
+  return json({ok:true,queued:true,message:"All configured MEGA remotes will be scanned. Only confirmed-missing pending PostPlan rows can be removed."},202);
+ }
  try{
   if(!env.SETTINGS&&!env.TABLES)return err("No database storage binding is configured",503);
   if(p==="/api/sheets/values:batchGet"&&req.method==="POST"){const b=await req.json(),a=[];for(const r of b.ranges||[])a.push({range:r,values:await readRange(env,r)});return json({valueRanges:a});}
