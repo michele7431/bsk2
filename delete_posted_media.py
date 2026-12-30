@@ -93,11 +93,27 @@ def main():
                 errors.append({"path":full,"error":(result.stderr or result.stdout)[-500:]})
                 raise SystemExit("Deletion stopped after an error; inspect summary. "+json.dumps(errors[-1]))
             deleted.append(full)
+    # Remove posted tracking rows only when the filename was safely resolved.
+    # Missing files are also safe to prune: the media is already absent.
+    ambiguous_targets={x["file"] for x in ambiguous}
+    removable_targets=candidates-ambiguous_targets
+    kept_rows=[]
+    removed_rows=0
+    for row in pr:
+        name=str(row[fi] if fi<len(row) else "").strip()
+        status=str(row[si] if si<len(row) else "").strip().casefold()
+        if status in {"posted","published","success","successful","complete","completed","done"} and norm(name) in removable_targets:
+            removed_rows+=1
+        else:
+            kept_rows.append(row)
+    post["rows"]=kept_rows
     summary={"remotes":remotes,"folders":folders,"remote_folder_checks":checks,
              "posted_unique_candidates":len(candidates),"deleted_files":deleted,
              "deleted_count":len(deleted),"missing_files":missing,
              "ambiguous_skipped":ambiguous,"errors":errors,
-             "note":"PostPlan rows were not changed. Any filename referenced by a non-posted row was protected."}
+             "removed_postplan_rows":removed_rows,
+             "remaining_postplan_rows":len(kept_rows),
+             "note":"Successfully posted rows were removed only when their media was deleted or already missing. Ambiguous matches and rows protected by non-posted references remain."}
     Path("delete-posted-media-summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
-    print(json.dumps({k:v for k,v in summary.items() if k=="deleted_count" or k=="posted_unique_candidates" or k=="ambiguous_skipped" or k=="missing_files" or k=="remotes"},indent=2))
+    print(json.dumps({k:v for k,v in summary.items() if k=="deleted_count" or k=="removed_postplan_rows" or k=="remaining_postplan_rows" or k=="posted_unique_candidates" or k=="ambiguous_skipped" or k=="missing_files" or k=="remotes"},indent=2))
 if __name__=="__main__": main()
