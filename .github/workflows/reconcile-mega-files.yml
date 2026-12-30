@@ -1,6 +1,6 @@
 name: Reconcile missing PostPlan files across all MEGA accounts
 
-on:
+"on":
   workflow_dispatch:
     inputs:
       state_remote_name:
