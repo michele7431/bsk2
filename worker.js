@@ -618,7 +618,10 @@ export default {async fetch(req,env){
      }catch(e){notCleared.push({table:n,reason:String(e?.message||e)});}
     }else notCleared.push({table:n,reason:"No storage binding is configured"});
    }
-   return json({ok:true,cleared,notCleared});
+   // Keep the legacy response field for existing GitHub Actions clients/tests.
+   // Since this handler only checks submitted versions, remaining is the count
+   // of submitted dirty versions that could not be acknowledged.
+   return json({ok:true,cleared,remaining:notCleared.length,notCleared});
   }
   if((p==="/api/admin/sync"||p==="/api/admin/import")&&req.method==="POST"){
    const b=await req.json();if(!b?.tables||typeof b.tables!=="object")return err("Invalid database export");
