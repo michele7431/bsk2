@@ -59,11 +59,11 @@ def discover_remotes() -> list[str]:
     result = rclone("listremotes")
     if result.returncode:
         raise RuntimeError("Could not discover MEGA remotes: " + result.stderr[-1000:])
-    pattern = re.compile(r"^" + re.escape(REMOTE_BASE) + r"\\d*$", re.I)
+    pattern = re.compile(r"^" + re.escape(REMOTE_BASE) + r"\d*$", re.I)
     names = [line.strip().rstrip(":") for line in result.stdout.splitlines()
              if pattern.fullmatch(line.strip().rstrip(":"))]
     names.sort(key=lambda n: (0 if n.casefold() == REMOTE_BASE.casefold() else 1,
-                              int(re.search(r"(\\d+)$", n).group(1)) if re.search(r"(\\d+)$", n) else 0))
+                              int(re.search(r"(\d+)$", n).group(1)) if re.search(r"(\d+)$", n) else 0))
     if not names:
         raise RuntimeError(f"No remotes named {REMOTE_BASE}, {REMOTE_BASE}1, {REMOTE_BASE}2, ... were found.")
     return names
