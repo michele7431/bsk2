@@ -110,4 +110,28 @@ const fallbackAck = await worker.fetch(request("/api/admin/mark-synced", "POST",
 const fallbackAckBody = await fallbackAck.json();
 if (!fallbackAck.ok || fallbackAckBody.remaining !== 0) throw new Error("Fallback acknowledgement did not clear dirty state");
 
-console.log("Worker overview, no-op saves, KV quota handling, and Durable Object-to-KV overflow checks passed.");
+const loginResponse = await worker.fetch(new Request("https://worker.test/api/auth/login", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ key: "test-key", remember: true }),
+}), env);
+if (!loginResponse.ok) throw new Error("Secure dashboard login failed");
+const setCookie = loginResponse.headers.get("Set-Cookie") || "";
+if (!setCookie.includes("HttpOnly") || !setCookie.includes("Max-Age=2592000")) {
+  throw new Error("Remembered login did not issue a persistent HttpOnly cookie");
+}
+const cookie = setCookie.split(";")[0];
+const cookieSummary = await worker.fetch(new Request("https://worker.test/api/admin/summary", {
+  headers: { Cookie: cookie },
+}), env);
+if (!cookieSummary.ok) throw new Error("Signed session cookie did not authorize dashboard API");
+const logoutResponse = await worker.fetch(new Request("https://worker.test/api/auth/logout", { method: "POST" }), env);
+if (!logoutResponse.headers.get("Set-Cookie")?.includes("Max-Age=0")) {
+  throw new Error("Logout did not clear the session cookie");
+}
+const badLogin = await worker.fetch(new Request("https://worker.test/api/auth/login", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ key: "wrong-key", remember: true }),
+}), env);
+if (badLogin.status !== 401) throw new Error("Invalid dashboard key was not rejected");
+
+console.log("Worker overview, storage fallback, and persistent secure dashboard session checks passed.");
